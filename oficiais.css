@@ -1,0 +1,26 @@
+/* CPR-L | Cadastro de oficiais e acesso individual */
+.acesso-box{display:flex;justify-content:space-between;align-items:center;gap:14px;background:#fbf8ef;border:1px solid #e3d6b0;border-left:3px solid var(--khaki);border-radius:9px;padding:14px 16px;margin-bottom:18px;font-size:13px;line-height:1.6}
+.acesso-box strong{display:block;color:var(--coffee);font-size:14px}
+.acesso-box button{flex:none;font-size:13px;padding:9px 13px}
+input.locked,select.locked{background:#f3f2ec;color:#3d4842;border-style:dashed}
+.admin-tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);margin:4px 0 18px}
+.admin-tabs button{background:transparent;color:#657066;border-radius:8px 8px 0 0;padding:11px 16px;border-bottom:2px solid transparent}
+.admin-tabs button:hover{background:var(--ice);color:var(--coffee)}
+.admin-tabs button[aria-selected="true"]{color:var(--coffee);border-bottom-color:var(--khaki);font-weight:700}
+.of-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin:14px 0}
+.of-form{background:#fafbf7;border:1px solid var(--line);border-radius:10px;padding:18px;margin:0 0 18px}
+.of-form h3{margin:0;font-size:16px}
+.of-form .actions{margin:6px 0 0}
+input[type=search]{margin:4px 0 6px}
+.of-list{margin-top:8px}
+.of-card{border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0;background:white}
+.of-card.inactive{background:#f7f7f3;opacity:.8}
+.of-top{display:flex;justify-content:space-between;gap:10px;align-items:center}
+.of-card .hint{margin-top:4px}
+.of-pill{font-size:11px;font-weight:700;letter-spacing:.04em;padding:3px 9px;border-radius:20px;background:#e8efe6;color:#2f5b3a;flex:none}
+.of-pill.off{background:#f3e8e3;color:#97513a}
+.of-actions{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.of-actions button,.of-actions .btn-link{font-size:12px;padding:8px 12px;min-height:36px}
+.btn-link{display:inline-flex;align-items:center;border-radius:8px;background:#e7f2e9;color:#1f5a33;font-weight:600;text-decoration:none}
+.btn-link:hover{background:#d6eadb}
+@media(max-width:760px){.acesso-box{flex-direction:column;align-items:stretch}.of-head{flex-wrap:wrap}.of-head button{flex:1 1 100%;min-height:44px}.of-actions button,.of-actions .btn-link{flex:1 1 140px;min-height:44px;justify-content:center}}
