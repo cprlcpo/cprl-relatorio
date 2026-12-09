@@ -143,7 +143,7 @@
     authDlg.showModal(); email.focus();
   }
   function signupDialog() {
-    const nome = el('input', { id: 'cd-nome', required: true, maxLength: 120, autocomplete: 'name' }); nome.dataset.wide = '1';
+    const nome = el('input', { id: 'cd-nome', required: true, maxLength: 120, autocomplete: 'name' });
     const posto = el('select', { id: 'cd-posto', required: true }); posto.add(new Option('Selecione', '')); POSTOS.forEach(x => posto.add(new Option(x, x)));
     const mat = el('input', { id: 'cd-mat', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'off' });
     const mail = el('input', { id: 'cd-mail', type: 'email', required: true, maxLength: 160, autocomplete: 'email', placeholder: 'nome@exemplo.com' });
@@ -153,13 +153,12 @@
     const st = el('p', { className: 'hint wide', role: 'status' });
     const go = el('button', { type: 'submit', textContent: 'Salvar cadastro' });
     const f = el('form', { className: 'grid', noValidate: true },
-      field('Nome completo *', nome), field('Posto *', posto), field('Matrícula *', mat), field('E-mail *', mail), field('Telefone (WhatsApp) *', tel), pw.cell, st,
+      field('Posto *', posto), field('Nome completo *', nome), field('Matrícula *', mat), pw.cell, field('E-mail *', mail), field('Telefone (WhatsApp) *', tel), st,
       el('div', { className: 'actions wide' }, el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => authDlg.close() }), go));
     f.onsubmit = async e => {
       e.preventDefault();
-      const checks = [[nome, nome.value.trim().length < 3, 'Informe o nome completo.'], [posto, !posto.value, ''], [mat, !mat.value, ''],
-        [mail, !mail.value || !mail.checkValidity(), 'Informe um e-mail válido.'], [tel, !/^\d{10,11}$/.test(tel.value), 'Use DDD + número (10 ou 11 dígitos).'],
-        [pw.input, pw.input.value.length < 8, 'A senha deve ter pelo menos 8 caracteres.']];
+      const checks = [[posto, !posto.value, ''], [nome, nome.value.trim().length < 3, 'Informe o nome completo.'], [mat, !mat.value, ''], [pw.input, pw.input.value.length < 8, 'A senha deve ter pelo menos 8 caracteres.'],
+        [mail, !mail.value || !mail.checkValidity(), 'Informe um e-mail válido.'], [tel, !/^\d{10,11}$/.test(tel.value), 'Use DDD + número (10 ou 11 dígitos).']];
       checks.forEach(([i, bad, msg]) => { mark(i, bad); if (bad && i.value && msg) i.parentElement.querySelector('.error-msg').textContent = msg; });
       const first = checks.find(c => c[1]); if (first) { first[0].focus(); return; }
       go.disabled = true; go.textContent = 'Salvando…'; st.textContent = '';
@@ -178,7 +177,7 @@
       } catch (err) { st.textContent = err.message; go.disabled = false; go.textContent = 'Salvar cadastro'; }
     };
     authDlg.replaceChildren(el('h2', { textContent: 'Cadastro do oficial' }), el('p', { className: 'sub', textContent: 'Preencha seus dados e crie sua senha. Depois, use ⚙ → Login para entrar.' }), f);
-    authDlg.showModal(); nome.focus();
+    authDlg.showModal(); posto.focus();
   }
 
   /* ---------------- Painel do gestor: aba Oficiais ---------------- */
@@ -207,7 +206,7 @@
   // Engrenagem: somente Cadastro e Login (o painel do gestor abre pelo Login).
   const signupBtn = el('button', { type: 'button', id: 'menu-cadastro', textContent: 'Cadastro' });
   const loginBtn = el('button', { type: 'button', id: 'menu-login', textContent: 'Login' });
-  document.getElementById('admin-access').before(signupBtn, loginBtn);
+  const menu = document.querySelector('.settings-menu'); menu.replaceChildren(signupBtn, loginBtn);
   signupBtn.onclick = () => { document.querySelector('.settings').open = false; signupDialog(); };
   loginBtn.onclick = () => { document.querySelector('.settings').open = false; loginDialog(); };
   if (/(^|&)aba=oficiais(&|$)/.test(location.search.slice(1)) && !BOOT.admin) openAdmin('oficiais');
