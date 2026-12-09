@@ -13,7 +13,7 @@ function extractServiceText(text,unitNames){
  capture('Função',['Função'],v=>match(v,['Coordenador Regional','Adjunto ao Superior de Dia']));
  capture('Modalidade',['Modalidade','Tipo de serviço'],v=>match(v,['Ordinário','Extraordinário']));
  capture('Unidade',['Unidade','UOPM'],v=>match(v,unitNames));
- const posts=['Cel PM','Ten Cel PM','Maj PM','Cap PM','Ten PM'],grades=['Subten PM','1º Sgt PM','2º Sgt PM','3º Sgt PM','Sgt PM','Cb PM','Sd PM'];
+ const posts=['Cel PM','Ten Cel PM','Maj PM','Cap PM','Ten PM'],grades=['Subten PM','1º Sgt PM','Cb PM','Sd PM'];
  capture('Posto do oficial',['Posto do oficial','Posto do coordenador'],v=>match(v,posts.concat(['Asp Of PM'])));
  capture('Oficial',['Oficial','Nome completo do oficial','Nome do coordenador']);
  capture('Matrícula',['Matrícula','Matrícula do oficial','Matrícula do coordenador'],v=>/^\d{1,15}$/.test(v)?v:'');
