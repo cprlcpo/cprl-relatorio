@@ -25,3 +25,5 @@ input[type=search]{margin:4px 0 6px}
 .btn-link:hover{background:#d6eadb}
 @media(max-width:760px){.acesso-box{flex-direction:column;align-items:stretch}.of-head{flex-wrap:wrap}.of-head button{flex:1 1 100%;min-height:44px}.of-actions button,.of-actions .btn-link{flex:1 1 140px;min-height:44px;justify-content:center}}
 .of-ver{display:flex;align-items:center;gap:8px;font-weight:400;margin-top:8px;font-size:13px}.of-ver input{width:auto;accent-color:var(--coffee)}
+#admin-access,#admin-logout{display:none!important}
+.of-login{width:min(620px,94vw)}

@@ -101,33 +101,84 @@
   restore = function (report) { unlockIdentity(); banner.classList.add('hidden'); return baseRestore(report); };
   loadAccess();
 
-  /* ---------------- Entrar como oficial (e-mail e senha) ---------------- */
-  const loginDlg = el('dialog', { className: 'of-login' }); document.body.append(loginDlg);
-  function officerLogin() {
-    const email = el('input', { type: 'email', id: 'of-login-email', required: true, autocomplete: 'username' });
-    const pass = el('input', { type: 'password', id: 'of-login-pass', required: true, autocomplete: 'current-password' });
+  /* ---------------- Cadastro (autocadastro) e Login ---------------- */
+  const authDlg = el('dialog', { className: 'of-login' }); document.body.append(authDlg);
+  const field = (label, input) => el('div', { className: input.dataset.wide ? 'wide' : '' }, el('label', { htmlFor: input.id, textContent: label }), input);
+  const pwField = (id, label, autocomplete) => {
+    const i = el('input', { type: 'password', id, required: true, maxLength: 72, autocomplete });
+    const v = el('input', { type: 'checkbox' }); v.onchange = () => { i.type = v.checked ? 'text' : 'password'; };
+    return { input: i, cell: el('div', {}, el('label', { htmlFor: id, textContent: label }), i, el('label', { className: 'of-ver' }, v, ' Mostrar senha')) };
+  };
+  async function enterAsOfficer(session) {
+    const r = await fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, body: '{}' });
+    const d = await r.json().catch(() => null);
+    if (!r.ok) throw new Error((d && d.code === 'P0001' && d.message) || 'Não foi possível carregar seu cadastro.');
+    if (current.id) throw new Error('Você está editando um relatório pelo link de edição. Abra o formulário em branco para entrar.');
+    store.set(d.token); officer = d; lockIdentity(d); showBanner(d);
+    return d;
+  }
+  async function isAdminToken(token) {
+    const r = await fetch(SB_URL + '/rest/v1/rpc/e_admin', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + token }, body: '{}' });
+    return r.ok && (await r.json().catch(() => false)) === true;
+  }
+  async function loginDialog() {
+    if (adminSession && await adminToken()) { openAdmin(); return; }
+    const email = el('input', { type: 'email', id: 'lg-email', required: true, autocomplete: 'username' }); email.dataset.wide = '1';
+    const pw = pwField('lg-pass', 'Senha', 'current-password'); pw.cell.className = 'wide';
     const st = el('p', { className: 'hint wide', role: 'status' });
     const go = el('button', { type: 'submit', textContent: 'Entrar' });
-    const back = el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => loginDlg.close() });
-    const f = el('form', { className: 'grid', noValidate: true },
-      el('div', { className: 'wide' }, el('label', { htmlFor: email.id, textContent: 'E-mail' }), email),
-      el('div', { className: 'wide' }, el('label', { htmlFor: pass.id, textContent: 'Senha' }), pass),
-      st, el('div', { className: 'actions wide' }, back, go));
+    const f = el('form', { className: 'grid', noValidate: true }, field('E-mail', email), pw.cell, st,
+      el('div', { className: 'actions wide' }, el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => authDlg.close() }), go));
     f.onsubmit = async e => {
-      e.preventDefault(); if (!email.value.trim() || !pass.value) { st.textContent = 'Informe e-mail e senha.'; return; }
+      e.preventDefault(); if (!email.value.trim() || !pw.input.value) { st.textContent = 'Informe e-mail e senha.'; return; }
       go.disabled = true; go.textContent = 'Entrando…';
       try {
         if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
-        const s = await authRequest('password', { email: email.value.trim(), password: pass.value });
-        const r = await fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + s.access_token }, body: '{}' });
-        const d = await r.json().catch(() => null);
-        if (!r.ok) throw new Error((d && d.code === 'P0001' && d.message) || 'Não foi possível carregar seu cadastro.');
-        if (current.id) throw new Error('Você está editando um relatório pelo link de edição. Abra o formulário em branco para entrar.');
-        store.set(d.token); officer = d; lockIdentity(d); showBanner(d); loginDlg.close();
+        const s = await authRequest('password', { email: email.value.trim(), password: pw.input.value });
+        if (await isAdminToken(s.access_token)) { setSession(s); authDlg.close(); openAdmin(); return; }
+        setSession(null); await enterAsOfficer(s); authDlg.close();
       } catch (err) { st.textContent = err.message; } finally { go.disabled = false; go.textContent = 'Entrar'; }
     };
-    loginDlg.replaceChildren(el('h2', { textContent: 'Entrar como oficial' }), el('p', { className: 'sub', textContent: 'Use o e-mail e a senha cadastrados pelo gestor. Posto, nome e matrícula serão preenchidos no relatório.' }), f);
-    loginDlg.showModal(); email.focus();
+    authDlg.replaceChildren(el('h2', { textContent: 'Login' }), el('p', { className: 'sub', textContent: 'Entre com o e-mail e a senha do seu cadastro.' }), f);
+    authDlg.showModal(); email.focus();
+  }
+  function signupDialog() {
+    const nome = el('input', { id: 'cd-nome', required: true, maxLength: 120, autocomplete: 'name' }); nome.dataset.wide = '1';
+    const posto = el('select', { id: 'cd-posto', required: true }); posto.add(new Option('Selecione', '')); POSTOS.forEach(x => posto.add(new Option(x, x)));
+    const mat = el('input', { id: 'cd-mat', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'off' });
+    const mail = el('input', { id: 'cd-mail', type: 'email', required: true, maxLength: 160, autocomplete: 'email', placeholder: 'nome@exemplo.com' });
+    const tel = el('input', { id: 'cd-tel', type: 'tel', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'tel', placeholder: 'DDD + número, ex.: 71999998888' });
+    [[mat, 15], [tel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
+    const pw = pwField('cd-senha', 'Senha * (mínimo 8 caracteres)', 'new-password');
+    const st = el('p', { className: 'hint wide', role: 'status' });
+    const go = el('button', { type: 'submit', textContent: 'Salvar cadastro' });
+    const f = el('form', { className: 'grid', noValidate: true },
+      field('Nome completo *', nome), field('Posto *', posto), field('Matrícula *', mat), field('E-mail *', mail), field('Telefone (WhatsApp) *', tel), pw.cell, st,
+      el('div', { className: 'actions wide' }, el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => authDlg.close() }), go));
+    f.onsubmit = async e => {
+      e.preventDefault();
+      const checks = [[nome, nome.value.trim().length < 3, 'Informe o nome completo.'], [posto, !posto.value, ''], [mat, !mat.value, ''],
+        [mail, !mail.value || !mail.checkValidity(), 'Informe um e-mail válido.'], [tel, !/^\d{10,11}$/.test(tel.value), 'Use DDD + número (10 ou 11 dígitos).'],
+        [pw.input, pw.input.value.length < 8, 'A senha deve ter pelo menos 8 caracteres.']];
+      checks.forEach(([i, bad, msg]) => { mark(i, bad); if (bad && i.value && msg) i.parentElement.querySelector('.error-msg').textContent = msg; });
+      const first = checks.find(c => c[1]); if (first) { first[0].focus(); return; }
+      go.disabled = true; go.textContent = 'Salvando…'; st.textContent = '';
+      try {
+        if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
+        let res; try { res = await fetch(SB_URL + '/functions/v1/cadastrar-oficial', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, body: JSON.stringify({ nome: nome.value, posto: posto.value, matricula: mat.value, email: mail.value.trim(), telefone: tel.value, senha: pw.input.value }) }); }
+        catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
+        const d = await res.json().catch(() => null);
+        if (!res.ok) throw new Error((d && (d.message || d.msg)) || 'Não foi possível salvar o cadastro.');
+        go.textContent = 'Entrando…';
+        const s = await authRequest('password', { email: mail.value.trim(), password: pw.input.value });
+        await enterAsOfficer(s);
+        authDlg.replaceChildren(el('h2', { textContent: 'Cadastro concluído' }),
+          el('p', { textContent: d.posto + ' ' + d.nome + ', seu cadastro foi salvo. Seus dados já estão no relatório. Nas próximas vezes, use ⚙ → Login com o e-mail ' + d.email + '.' }),
+          el('div', { className: 'actions' }, el('button', { type: 'button', textContent: 'Preencher relatório', onclick: () => authDlg.close() })));
+      } catch (err) { st.textContent = err.message; go.disabled = false; go.textContent = 'Salvar cadastro'; }
+    };
+    authDlg.replaceChildren(el('h2', { textContent: 'Cadastro do oficial' }), el('p', { className: 'sub', textContent: 'Preencha seus dados e crie sua senha. Depois, use ⚙ → Login para entrar.' }), f);
+    authDlg.showModal(); nome.focus();
   }
 
   /* ---------------- Painel do gestor: aba Oficiais ---------------- */
@@ -153,11 +204,12 @@
     tRep.onclick = () => show('relatorios'); tOf.onclick = () => show('oficiais');
     show(wantedTab); wantedTab = '';
   };
-  const menuBtn = el('button', { type: 'button', id: 'officers-access', textContent: 'Cadastro de oficiais' });
-  const loginBtn = el('button', { type: 'button', id: 'officer-login', textContent: 'Entrar como oficial' });
-  document.getElementById('admin-access').before(loginBtn); document.getElementById('admin-access').after(menuBtn);
-  loginBtn.onclick = () => { document.querySelector('.settings').open = false; officerLogin(); };
-  menuBtn.onclick = () => { document.querySelector('.settings').open = false; openAdmin('oficiais'); };
+  // Engrenagem: somente Cadastro e Login (o painel do gestor abre pelo Login).
+  const signupBtn = el('button', { type: 'button', id: 'menu-cadastro', textContent: 'Cadastro' });
+  const loginBtn = el('button', { type: 'button', id: 'menu-login', textContent: 'Login' });
+  document.getElementById('admin-access').before(signupBtn, loginBtn);
+  signupBtn.onclick = () => { document.querySelector('.settings').open = false; signupDialog(); };
+  loginBtn.onclick = () => { document.querySelector('.settings').open = false; loginDialog(); };
   if (/(^|&)aba=oficiais(&|$)/.test(location.search.slice(1)) && !BOOT.admin) openAdmin('oficiais');
 
   function officersPanel(root, openFormNow) {
@@ -189,7 +241,7 @@
     const fForm = el('form', { className: 'grid of-form hidden', noValidate: true },
       fTitle, cell('Nome completo *', fNome, true), cell('Posto *', fPosto), cell('Matrícula *', fMat),
       cell('E-mail *', fMail), cell('Telefone (WhatsApp) *', fTel), senhaCell, cell('Papel', fPapel),
-      el('p', { className: 'hint wide', textContent: 'O oficial entra com este e-mail e esta senha em ⚙ → Entrar como oficial. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
+      el('p', { className: 'hint wide', textContent: 'O oficial entra com este e-mail e esta senha em ⚙ → Login. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
     let editing = null;
     const openForm = o => {
       editing = o || null; fTitle.textContent = o ? 'Editar oficial' : 'Cadastrar oficial'; fStatus.textContent = '';
@@ -248,7 +300,7 @@
     }
     async function load() { rows = await rpc('admin_listar_oficiais', {}, true); render(); }
     search.addEventListener('input', render);
-    root.append(el('p', { className: 'sub', textContent: 'Cadastre os oficiais com e-mail e senha. Eles entram em ⚙ → Entrar como oficial, ou pelo link de acesso individual; posto, nome e matrícula são preenchidos no relatório.' }), head, fForm, search, status, list);
+    root.append(el('p', { className: 'sub', textContent: 'Oficiais cadastrados (pelo próprio site em ⚙ → Cadastro, ou aqui pelo gestor). Edite, desative ou envie o link de acesso individual.' }), head, fForm, search, status, list);
     list.textContent = 'Carregando oficiais…';
     load().catch(e => { list.replaceChildren(); status.textContent = e.message; });
     if (openFormNow) openForm();
