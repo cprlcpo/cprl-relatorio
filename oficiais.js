@@ -36,6 +36,16 @@
     status.textContent = ok ? 'Link copiado. Envie somente ao próprio oficial.' : 'Não foi possível copiar automaticamente. Link: ' + text;
   }
 
+  async function saveOfficer(p) {
+    if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
+    const t = await adminToken(); if (!t) throw new Error('Entre com sua conta pelo menu Administração / Editar.');
+    let res; try { res = await fetch(SB_URL + '/functions/v1/cadastrar-oficial', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + t }, body: JSON.stringify(p) }); }
+    catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
+    let data = null; try { data = await res.json(); } catch {}
+    if (!res.ok) { if (res.status === 401) { setSession(null); throw new Error('Sessão expirada. Entre novamente.'); } throw new Error((data && (data.message || data.msg)) || 'Não foi possível salvar o cadastro.'); }
+    return data;
+  }
+
   /* ---------------- Acesso do oficial pelo link ---------------- */
   let officer = null;
   const banner = el('div', { className: 'acesso-box hidden', role: 'status' });
@@ -91,11 +101,41 @@
   restore = function (report) { unlockIdentity(); banner.classList.add('hidden'); return baseRestore(report); };
   loadAccess();
 
+  /* ---------------- Entrar como oficial (e-mail e senha) ---------------- */
+  const loginDlg = el('dialog', { className: 'of-login' }); document.body.append(loginDlg);
+  function officerLogin() {
+    const email = el('input', { type: 'email', id: 'of-login-email', required: true, autocomplete: 'username' });
+    const pass = el('input', { type: 'password', id: 'of-login-pass', required: true, autocomplete: 'current-password' });
+    const st = el('p', { className: 'hint wide', role: 'status' });
+    const go = el('button', { type: 'submit', textContent: 'Entrar' });
+    const back = el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => loginDlg.close() });
+    const f = el('form', { className: 'grid', noValidate: true },
+      el('div', { className: 'wide' }, el('label', { htmlFor: email.id, textContent: 'E-mail' }), email),
+      el('div', { className: 'wide' }, el('label', { htmlFor: pass.id, textContent: 'Senha' }), pass),
+      st, el('div', { className: 'actions wide' }, back, go));
+    f.onsubmit = async e => {
+      e.preventDefault(); if (!email.value.trim() || !pass.value) { st.textContent = 'Informe e-mail e senha.'; return; }
+      go.disabled = true; go.textContent = 'Entrando…';
+      try {
+        if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
+        const s = await authRequest('password', { email: email.value.trim(), password: pass.value });
+        const r = await fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + s.access_token }, body: '{}' });
+        const d = await r.json().catch(() => null);
+        if (!r.ok) throw new Error((d && d.code === 'P0001' && d.message) || 'Não foi possível carregar seu cadastro.');
+        if (current.id) throw new Error('Você está editando um relatório pelo link de edição. Abra o formulário em branco para entrar.');
+        store.set(d.token); officer = d; lockIdentity(d); showBanner(d); loginDlg.close();
+      } catch (err) { st.textContent = err.message; } finally { go.disabled = false; go.textContent = 'Entrar'; }
+    };
+    loginDlg.replaceChildren(el('h2', { textContent: 'Entrar como oficial' }), el('p', { className: 'sub', textContent: 'Use o e-mail e a senha cadastrados pelo gestor. Posto, nome e matrícula serão preenchidos no relatório.' }), f);
+    loginDlg.showModal(); email.focus();
+  }
+
   /* ---------------- Painel do gestor: aba Oficiais ---------------- */
   let wantedTab = '';
   const baseOpenAdmin = openAdmin;
   openAdmin = async function (tab) {
     if (tab) wantedTab = tab;
+    const formFirst = wantedTab === 'oficiais';
     await baseOpenAdmin();
     const dlg = document.getElementById('admin-info'), bar = dlg.querySelector(':scope > .actions');
     if (!bar || dlg.querySelector('.admin-tabs')) return; // ainda na tela de login
@@ -108,17 +148,19 @@
       const rep = which !== 'oficiais';
       if (list) list.classList.toggle('hidden', !rep); panel.classList.toggle('hidden', rep);
       tRep.setAttribute('aria-selected', String(rep)); tOf.setAttribute('aria-selected', String(!rep));
-      if (!rep && !panel.dataset.loaded) { panel.dataset.loaded = '1'; officersPanel(panel); }
+      if (!rep && !panel.dataset.loaded) { panel.dataset.loaded = '1'; officersPanel(panel, which === 'oficiais' && formFirst); }
     };
     tRep.onclick = () => show('relatorios'); tOf.onclick = () => show('oficiais');
     show(wantedTab); wantedTab = '';
   };
   const menuBtn = el('button', { type: 'button', id: 'officers-access', textContent: 'Cadastro de oficiais' });
-  document.getElementById('admin-access').after(menuBtn);
+  const loginBtn = el('button', { type: 'button', id: 'officer-login', textContent: 'Entrar como oficial' });
+  document.getElementById('admin-access').before(loginBtn); document.getElementById('admin-access').after(menuBtn);
+  loginBtn.onclick = () => { document.querySelector('.settings').open = false; officerLogin(); };
   menuBtn.onclick = () => { document.querySelector('.settings').open = false; openAdmin('oficiais'); };
   if (/(^|&)aba=oficiais(&|$)/.test(location.search.slice(1)) && !BOOT.admin) openAdmin('oficiais');
 
-  function officersPanel(root) {
+  function officersPanel(root, openFormNow) {
     let rows = [];
     const status = el('p', { className: 'hint', role: 'status' });
     const addBtn = el('button', { type: 'button', textContent: '+ Cadastrar oficial' });
@@ -134,6 +176,10 @@
     const fTel = el('input', { id: 'of-tel', type: 'tel', required: true, inputMode: 'numeric', maxLength: 24, placeholder: 'DDD + número, ex.: 71999998888' });
     const fMail = el('input', { id: 'of-mail', type: 'email', required: true, maxLength: 160, placeholder: 'nome@exemplo.com' });
     [[fMat, 15], [fTel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
+    const fSenha = el('input', { id: 'of-senha', type: 'password', maxLength: 72, autocomplete: 'new-password' });
+    const fVer = el('input', { type: 'checkbox', id: 'of-ver' }); fVer.onchange = () => { fSenha.type = fVer.checked ? 'text' : 'password'; };
+    const senhaLabel = el('label', { htmlFor: 'of-senha' });
+    const senhaCell = el('div', {}, senhaLabel, fSenha, el('label', { className: 'of-ver', htmlFor: 'of-ver' }, fVer, ' Mostrar senha'));
     const fPapel = el('select', { id: 'of-papel' }); fPapel.add(new Option('Coordenador — envia relatórios', 'coordenador')); fPapel.add(new Option('Gestor — também acessa o painel', 'gestor'));
     const cell = (label, input, wide) => el('div', { className: wide ? 'wide' : '' }, el('label', { htmlFor: input.id, textContent: label }), input);
     const fStatus = el('p', { className: 'hint wide', role: 'status' });
@@ -141,27 +187,30 @@
     const cancel = el('button', { type: 'button', className: 'secondary', textContent: 'Cancelar' });
     const fTitle = el('h3', { className: 'wide' });
     const fForm = el('form', { className: 'grid of-form hidden', noValidate: true },
-      fTitle, cell('Posto *', fPosto), cell('Matrícula *', fMat), cell('Nome completo *', fNome, true),
-      cell('Telefone (WhatsApp) *', fTel), cell('E-mail *', fMail), cell('Papel', fPapel, true), el('p', { className: 'hint wide', textContent: 'Gestor entra no painel com o mesmo e-mail; a conta de login dele precisa existir no Supabase (Authentication → Users).' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
+      fTitle, cell('Nome completo *', fNome, true), cell('Posto *', fPosto), cell('Matrícula *', fMat),
+      cell('E-mail *', fMail), cell('Telefone (WhatsApp) *', fTel), senhaCell, cell('Papel', fPapel),
+      el('p', { className: 'hint wide', textContent: 'O oficial entra com este e-mail e esta senha em ⚙ → Entrar como oficial. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
     let editing = null;
     const openForm = o => {
       editing = o || null; fTitle.textContent = o ? 'Editar oficial' : 'Cadastrar oficial'; fStatus.textContent = '';
       fPosto.value = o ? o.posto : ''; fNome.value = o ? o.nome : ''; fMat.value = o ? o.matricula : ''; fTel.value = o ? (o.telefone || '') : ''; fMail.value = o ? (o.email || '') : ''; fPapel.value = o ? (o.papel || 'coordenador') : 'coordenador';
-      [fPosto, fNome, fMat, fTel, fMail].forEach(i => mark(i, false));
-      fForm.classList.remove('hidden'); addBtn.classList.add('hidden'); fPosto.focus(); fForm.scrollIntoView({ block: 'nearest' });
+      fSenha.value = ''; fVer.checked = false; fSenha.type = 'password'; fSenha.required = !o || !o.tem_login;
+      senhaLabel.textContent = !o ? 'Senha de acesso * (mín. 8 caracteres)' : o.tem_login ? 'Nova senha (deixe em branco para manter)' : 'Senha de acesso * (criar login)';
+      [fPosto, fNome, fMat, fTel, fMail, fSenha].forEach(i => mark(i, false));
+      fForm.classList.remove('hidden'); addBtn.classList.add('hidden'); fNome.focus(); fForm.scrollIntoView({ block: 'nearest' });
     };
     const closeForm = () => { fForm.classList.add('hidden'); addBtn.classList.remove('hidden'); editing = null; };
     addBtn.onclick = () => openForm(); cancel.onclick = closeForm;
     fForm.onsubmit = async e => {
       e.preventDefault();
-      const bad = [[fPosto, !fPosto.value], [fMat, !fMat.value], [fNome, fNome.value.trim().length < 3], [fTel, !/^\d{10,11}$/.test(fTel.value)], [fMail, !fMail.value || !fMail.checkValidity()]];
-      bad.forEach(([i, b]) => { mark(i, !!b); if (b && i.value) i.parentElement.querySelector('.error-msg').textContent = i === fTel ? 'Use DDD + número (10 ou 11 dígitos).' : i === fNome ? 'Informe o nome completo.' : 'Confira o valor informado.'; });
+      const bad = [[fPosto, !fPosto.value], [fMat, !fMat.value], [fNome, fNome.value.trim().length < 3], [fTel, !/^\d{10,11}$/.test(fTel.value)], [fMail, !fMail.value || !fMail.checkValidity()], [fSenha, (fSenha.required && !fSenha.value) || (fSenha.value && fSenha.value.length < 8)]];
+      bad.forEach(([i, b]) => { mark(i, !!b); if (b && i.value) i.parentElement.querySelector('.error-msg').textContent = i === fTel ? 'Use DDD + número (10 ou 11 dígitos).' : i === fSenha ? 'A senha deve ter pelo menos 8 caracteres.' : i === fNome ? 'Informe o nome completo.' : 'Confira o valor informado.'; });
       const first = bad.find(([, b]) => b); if (first) { first[0].focus(); return; }
       save.disabled = true; save.textContent = 'Salvando…';
       try {
-        const o = await rpc('admin_salvar_oficial', { p: { id: editing ? editing.id : null, posto: fPosto.value, nome: fNome.value, matricula: fMat.value, telefone: fTel.value, email: fMail.value, papel: fPapel.value } }, true);
-        const isNew = !editing; closeForm(); await load();
-        status.textContent = isNew ? 'Oficial cadastrado. Envie o link de acesso para ' + o.posto + ' ' + o.nome + '.' : 'Cadastro atualizado.';
+        const o = await saveOfficer({ id: editing ? editing.id : null, posto: fPosto.value, nome: fNome.value, matricula: fMat.value, telefone: fTel.value, email: fMail.value, papel: fPapel.value, senha: fSenha.value });
+        const isNew = !editing; fSenha.value = ''; closeForm(); await load();
+        status.textContent = o.aviso ? o.aviso : isNew ? 'Oficial cadastrado com login (' + o.email + '). Ele já pode entrar com o e-mail e a senha definidos.' : 'Cadastro atualizado.';
       } catch (err) { fStatus.textContent = err.message; }
       finally { save.disabled = false; save.textContent = 'Salvar'; }
     };
@@ -169,7 +218,7 @@
     function card(o) {
       const link = accessLink(o.token);
       const pill = el('span', { className: 'of-pill' + (o.ativo ? '' : ' off'), textContent: o.ativo ? 'Ativo' : 'Desativado' });
-      const info = [ 'Matrícula ' + o.matricula, o.telefone ? fmtTel(o.telefone) : '', o.email || '', o.papel === 'gestor' ? 'Gestor' : '', (o.relatorios || 0) + ' relatório(s) pelo link' ].filter(Boolean).join(' · ');
+      const info = [ 'Matrícula ' + o.matricula, o.telefone ? fmtTel(o.telefone) : '', o.email || '', o.papel === 'gestor' ? 'Gestor' : '', o.tem_login ? 'Com login' : 'Sem login', (o.relatorios || 0) + ' relatório(s) pelo link' ].filter(Boolean).join(' · ');
       const actions = el('div', { className: 'of-actions' });
       if (o.ativo) {
         actions.append(el('button', { type: 'button', className: 'secondary', textContent: 'Copiar link', onclick: () => copyText(link, status) }));
@@ -199,8 +248,9 @@
     }
     async function load() { rows = await rpc('admin_listar_oficiais', {}, true); render(); }
     search.addEventListener('input', render);
-    root.append(el('p', { className: 'sub', textContent: 'Cadastre os oficiais e envie a cada um o seu link de acesso. O link preenche posto, nome e matrícula no relatório.' }), head, fForm, search, status, list);
+    root.append(el('p', { className: 'sub', textContent: 'Cadastre os oficiais com e-mail e senha. Eles entram em ⚙ → Entrar como oficial, ou pelo link de acesso individual; posto, nome e matrícula são preenchidos no relatório.' }), head, fForm, search, status, list);
     list.textContent = 'Carregando oficiais…';
     load().catch(e => { list.replaceChildren(); status.textContent = e.message; });
+    if (openFormNow) openForm();
   }
 })();
