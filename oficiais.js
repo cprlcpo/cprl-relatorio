@@ -266,19 +266,82 @@
     if (!bar || dlg.querySelector('.admin-tabs')) return;
     [...bar.querySelectorAll('button')].forEach(b => { if (/Sair/.test(b.textContent)) b.remove(); });
     const list = bar.nextElementSibling, panel = el('div', { className: 'hidden' });
-    const tRep = el('button', { type: 'button', textContent: 'Relatórios' }), tOf = el('button', { type: 'button', textContent: 'Oficiais' });
-    [tRep, tOf].forEach(b => b.setAttribute('role', 'tab'));
-    const tabs = el('div', { className: 'admin-tabs' }, tRep, tOf); tabs.setAttribute('role', 'tablist');
-    bar.after(tabs); dlg.append(panel); const hh = dlg.querySelector('h2'); if (hh) hh.textContent = 'Painel do gestor';
+    const tRep = el('button', { type: 'button', textContent: 'Relatórios' }), tCal = el('button', { type: 'button', textContent: 'Calendário' }), tOf = el('button', { type: 'button', textContent: 'Oficiais' });
+    [tRep, tCal, tOf].forEach(b => b.setAttribute('role', 'tab'));
+    const tabs = el('div', { className: 'admin-tabs' }, tRep, tCal, tOf); tabs.setAttribute('role', 'tablist');
+    const calPanel = el('div', { className: 'hidden' });
+    bar.after(tabs); dlg.append(calPanel, panel); const hh = dlg.querySelector('h2'); if (hh) hh.textContent = 'Painel do gestor';
     const show = which => {
-      const rep = which !== 'oficiais';
-      if (list) list.classList.toggle('hidden', !rep); panel.classList.toggle('hidden', rep);
-      tRep.setAttribute('aria-selected', String(rep)); tOf.setAttribute('aria-selected', String(!rep));
-      if (!rep && !panel.dataset.loaded) { panel.dataset.loaded = '1'; officersPanel(panel, which === 'oficiais' && formFirst); }
+      const v = which === 'oficiais' || which === 'calendario' ? which : 'relatorios';
+      if (list) list.classList.toggle('hidden', v !== 'relatorios'); calPanel.classList.toggle('hidden', v !== 'calendario'); panel.classList.toggle('hidden', v !== 'oficiais');
+      tRep.setAttribute('aria-selected', String(v === 'relatorios')); tCal.setAttribute('aria-selected', String(v === 'calendario')); tOf.setAttribute('aria-selected', String(v === 'oficiais'));
+      if (v === 'oficiais' && !panel.dataset.loaded) { panel.dataset.loaded = '1'; officersPanel(panel, formFirst); }
+      if (v === 'calendario' && !calPanel.dataset.loaded) { calPanel.dataset.loaded = '1'; calendarPanel(calPanel, dlg); }
     };
-    tRep.onclick = () => show('relatorios'); tOf.onclick = () => show('oficiais');
+    tRep.onclick = () => show('relatorios'); tCal.onclick = () => show('calendario'); tOf.onclick = () => show('oficiais');
     show(wantedTab); wantedTab = '';
   };
+
+  /* ---------------- Painel do gestor: Calendário de relatórios ---------------- */
+  function calendarPanel(root, dlg) {
+    const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+    const pad = n => String(n).padStart(2, '0');
+    const iso = (y, m, d) => y + '-' + pad(m + 1) + '-' + pad(d);
+    const hoje = new Date(); let ano = hoje.getFullYear(), mes = hoje.getMonth(), sel = null, rows = [];
+    const title = el('strong', { className: 'cal-title' });
+    const prev = el('button', { type: 'button', className: 'secondary', textContent: '‹', ariaLabel: 'Mês anterior' });
+    const next = el('button', { type: 'button', className: 'secondary', textContent: '›', ariaLabel: 'Próximo mês' });
+    const today = el('button', { type: 'button', className: 'secondary', textContent: 'Hoje' });
+    const resumo = el('p', { className: 'hint', role: 'status' });
+    const grid = el('div', { className: 'cal-grid' });
+    const dayBox = el('div', { className: 'cal-day' });
+    root.append(el('div', { className: 'cal-head' }, prev, title, next, today), resumo, grid, dayBox);
+    const fmtHora = t => { const d = new Date(t); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' às ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+    const turnoCurto = t => /^Diurno/.test(t || '') ? 'Diurno' : /^Noturno/.test(t || '') ? 'Noturno' : (t || '');
+    function showDay(d) {
+      sel = d; [...grid.querySelectorAll('.cal-cell')].forEach(c => c.classList.toggle('sel', c.dataset.d === d));
+      const items = rows.filter(r => r.data === d);
+      const [y, m, dd] = d.split('-');
+      const head = el('h3', { textContent: dd + '/' + m + '/' + y + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') });
+      const list = items.map(r => {
+        const abrir = el('button', { type: 'button', className: 'secondary', textContent: 'Abrir relatório' });
+        abrir.onclick = async () => { abrir.disabled = true; try { const rep = await call('adminReadReport', r.id); adminEditing = true; restore(rep); dlg.close(); document.getElementById('ident').scrollIntoView(); } catch (e) { resumo.textContent = e.message; abrir.disabled = false; } };
+        return el('div', { className: 'cal-item' },
+          el('div', {}, el('strong', { textContent: turnoCurto(r.turno) + ' · ' + r.oficial }),
+            el('div', { className: 'hint', textContent: [r.funcao, r.unidade, 'Matrícula ' + r.matricula, r.superior ? 'Superior de Dia: ' + r.superior.trim() : '', 'Enviado em ' + fmtHora(r.enviado_em) + (r.versao > 1 ? ' · editado (v' + r.versao + ')' : '')].filter(Boolean).join(' · ') })),
+          abrir);
+      });
+      dayBox.replaceChildren(head, ...(list.length ? list : [el('p', { className: 'hint', textContent: 'Nenhum oficial enviou relatório com esta data de serviço.' })]));
+    }
+    function render() {
+      title.textContent = MESES[mes] + ' ' + ano;
+      const first = new Date(ano, mes, 1).getDay(), dias = new Date(ano, mes + 1, 0).getDate();
+      const cells = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(w => el('div', { className: 'cal-wd', textContent: w }));
+      for (let i = 0; i < first; i++) cells.push(el('div', { className: 'cal-empty' }));
+      for (let d = 1; d <= dias; d++) {
+        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k);
+        const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length;
+        const b = el('button', { type: 'button', className: 'cal-cell' + (its.length ? ' has' : '') + (k === iso(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) ? ' today' : ''), onclick: () => showDay(k) },
+          el('span', { className: 'cal-n', textContent: String(d) }), its.length ? el('span', { className: 'cal-c', textContent: (di ? 'D ' + di : '') + (di && no ? ' · ' : '') + (no ? 'N ' + no : '') }) : null);
+        b.dataset.d = k; b.setAttribute('aria-label', d + ' de ' + MESES[mes] + ': ' + its.length + ' relatório(s)');
+        cells.push(b);
+      }
+      grid.replaceChildren(...cells);
+      const ofs = new Set(rows.map(r => r.matricula)).size;
+      resumo.textContent = rows.length ? rows.length + ' relatório(s) em ' + MESES[mes].toLowerCase() + ' · ' + ofs + ' oficial(is) · D = diurno, N = noturno. Toque no dia para ver quem enviou.' : 'Nenhum relatório em ' + MESES[mes].toLowerCase() + '.';
+      const keep = sel && sel.startsWith(ano + '-' + pad(mes + 1)) ? sel : (ano === hoje.getFullYear() && mes === hoje.getMonth() ? iso(ano, mes, hoje.getDate()) : null);
+      if (keep) showDay(keep); else dayBox.replaceChildren();
+    }
+    async function load() {
+      resumo.textContent = 'Carregando…'; grid.replaceChildren();
+      try { rows = await rpc('admin_calendario', { p_inicio: iso(ano, mes, 1), p_fim: iso(ano, mes, new Date(ano, mes + 1, 0).getDate()) }, true); render(); }
+      catch (e) { resumo.textContent = e.message; }
+    }
+    prev.onclick = () => { mes--; if (mes < 0) { mes = 11; ano--; } load(); };
+    next.onclick = () => { mes++; if (mes > 11) { mes = 0; ano++; } load(); };
+    today.onclick = () => { ano = hoje.getFullYear(); mes = hoje.getMonth(); sel = null; load(); };
+    load();
+  }
 
   function officersPanel(root, openFormNow) {
     let rows = [];

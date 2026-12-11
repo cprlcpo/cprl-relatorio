@@ -66,7 +66,8 @@
     field('Data do serviço',(f['Data do serviço']||'').split('-').reverse().join('/'));
     ['Turno','Função','Modalidade','Unidade'].forEach(k=>field(k,f[k]));
     person('Oficial responsável',f['Posto do oficial'],f.Oficial,f['Matrícula']);
-    if(f['Função']==='Adjunto ao Superior de Dia'){
+    field('Há Superior de Dia',f['Há Superior de Dia']||(f['Função']==='Adjunto ao Superior de Dia'?'Sim':'Não'));
+    if(f['Há Superior de Dia']==='Sim'||f['Função']==='Adjunto ao Superior de Dia'){
       section('Superior de Dia e sua guarnição');
       person('Superior de Dia',f['Superior de Dia — Posto'],f['Superior de Dia — Nome'],f['Superior de Dia — Matrícula']);
       person('Motorista',f['Superior de Dia — Motorista — Graduação'],f['Superior de Dia — Motorista — Nome'],f['Superior de Dia — Motorista — Matrícula']);
