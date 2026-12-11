@@ -1,56 +1,47 @@
-/* CPR-L | Cadastro de oficiais (painel do gestor) e link de acesso individual.
-   Carregado depois de prompt-standard.js; usa as funções globais do index.html
-   (configured, adminToken, setSession, openAdmin, restore, mark, form, BOOT, current, SB_URL, SB_KEY). */
+/* CPR-L | Acesso por login (oficial e gestor), autocadastro, recuperação de senha
+   e painel do gestor (aba Oficiais). Carregado depois de prompt-standard.js; usa as
+   funções globais do index.html (configured, authRequest, adminToken, setSession,
+   adminSession, openAdmin, restore, payload, call, mark, form, BOOT, current, SB_URL, SB_KEY). */
 (function () {
   'use strict';
   const POSTOS = ['Maj PM', 'Cap PM', 'Ten PM', 'Asp Of PM'];
-  const ACCESS_KEY = 'cprl-acesso-oficial';
+  const MAT_MAX = 8;
   const el = (tag, props, ...kids) => { const n = document.createElement(tag); Object.assign(n, props || {}); kids.forEach(k => k != null && n.append(k)); return n; };
   const digits = v => String(v || '').replace(/\D/g, '');
   const fmtTel = t => { t = digits(t); if (t.startsWith('55') && t.length >= 12) t = t.slice(2); return t.length === 11 ? '(' + t.slice(0, 2) + ') ' + t.slice(2, 7) + '-' + t.slice(7) : t.length === 10 ? '(' + t.slice(0, 2) + ') ' + t.slice(2, 6) + '-' + t.slice(6) : t; };
-  const accessLink = token => BOOT.base + '#acesso=' + token;
-  const store = { get() { try { return localStorage.getItem(ACCESS_KEY) || ''; } catch { return ''; } }, set(v) { try { v ? localStorage.setItem(ACCESS_KEY, v) : localStorage.removeItem(ACCESS_KEY); } catch {} } };
+  const SITE = BOOT.base;
+  try { localStorage.removeItem('cprl-acesso-oficial'); } catch {}
 
   async function rpc(fn, args, admin) {
     if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
     const headers = { 'Content-Type': 'application/json', apikey: SB_KEY };
-    if (admin) { const t = await adminToken(); if (!t) throw new Error('Entre com sua conta pelo menu Administração / Editar.'); headers.Authorization = 'Bearer ' + t; }
-    else if (SB_KEY.startsWith('eyJ')) headers.Authorization = 'Bearer ' + SB_KEY;
+    const t = await adminToken();
+    if (admin && !t) { showGate('login', 'Sua sessão expirou. Entre novamente.'); throw new Error('Sua sessão expirou. Entre novamente.'); }
+    headers.Authorization = 'Bearer ' + (t || SB_KEY);
     let res;
     try { res = await fetch(SB_URL + '/rest/v1/rpc/' + fn, { method: 'POST', headers, body: JSON.stringify(args || {}) }); }
     catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
     let data = null; try { data = await res.json(); } catch {}
     if (!res.ok) {
       if (data && data.code === 'P0001' && data.message) throw new Error(data.message);
-      if (data && (data.code === 'PGRST202' || data.code === '42883')) throw new Error('O cadastro de oficiais ainda não foi instalado no banco. Rode o arquivo supabase-oficiais.sql no SQL Editor do Supabase.');
-      if (res.status === 401) { if (admin) setSession(null); throw new Error(admin ? 'Sessão expirada. Entre novamente pelo menu Administração / Editar.' : 'Chave do Supabase inválida (config.js).'); }
+      if (res.status === 401) { setSession(null); showGate('login', 'Sua sessão expirou. Entre novamente.'); throw new Error('Sua sessão expirou. Entre novamente.'); }
       throw new Error('Falha no banco de dados' + (data && data.code ? ' (' + data.code + ')' : '') + '. Tente novamente.');
     }
     return data;
   }
-
-  async function copyText(text, status) {
-    let ok = false;
-    try { if (navigator.clipboard) { await navigator.clipboard.writeText(text); ok = true; } } catch {}
-    if (!ok) { const t = el('textarea', { value: text, readOnly: true }); t.style.cssText = 'position:fixed;opacity:0'; document.body.append(t); t.select(); try { ok = document.execCommand('copy'); } catch {} t.remove(); }
-    status.textContent = ok ? 'Link copiado. Envie somente ao próprio oficial.' : 'Não foi possível copiar automaticamente. Link: ' + text;
-  }
-
-  async function saveOfficer(p) {
-    if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
-    const t = await adminToken(); if (!t) throw new Error('Entre com sua conta pelo menu Administração / Editar.');
-    let res; try { res = await fetch(SB_URL + '/functions/v1/cadastrar-oficial', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + t }, body: JSON.stringify(p) }); }
+  async function fn(name, body, token) {
+    let res; try { res = await fetch(SB_URL + '/functions/v1/' + name, { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (token || SB_KEY) }, body: JSON.stringify(body) }); }
     catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
-    let data = null; try { data = await res.json(); } catch {}
-    if (!res.ok) { if (res.status === 401) { setSession(null); throw new Error('Sessão expirada. Entre novamente.'); } throw new Error((data && (data.message || data.msg)) || 'Não foi possível salvar o cadastro.'); }
+    const data = await res.json().catch(() => null);
+    if (!res.ok) { if (res.status === 401 && token) { setSession(null); throw new Error('Sua sessão expirou. Entre novamente.'); } throw new Error((data && (data.message || data.msg)) || 'Não foi possível salvar o cadastro.'); }
     return data;
   }
+  async function saveOfficer(p) { const t = await adminToken(); if (!t) throw new Error('Sua sessão expirou. Entre novamente.'); return fn('cadastrar-oficial', p, t); }
 
-  /* ---------------- Acesso do oficial pelo link ---------------- */
-  let officer = null;
+  /* ---------------- Identidade do oficial no formulário ---------------- */
+  let officer = null, gestor = false;
   const banner = el('div', { className: 'acesso-box hidden', role: 'status' });
   document.getElementById('ident').before(banner);
-
   function lockIdentity(o) {
     const posto = form.elements['Posto do oficial'], nome = form.elements['Oficial'], mat = form.elements['Matrícula'];
     if (![...posto.options].some(x => x.value === o.posto)) posto.add(new Option(o.posto, o.posto));
@@ -66,119 +57,203 @@
     [form.elements['Oficial'], form.elements['Matrícula']].forEach(i => { i.readOnly = false; });
     [posto, form.elements['Oficial'], form.elements['Matrícula']].forEach(i => i.classList.remove('locked'));
   }
-  function showBanner(o) {
-    banner.replaceChildren(
-      el('div', {}, el('strong', { textContent: 'Acesso identificado: ' + o.posto + ' ' + o.nome }), el('span', { textContent: 'Matrícula ' + o.matricula + '. Posto, nome e matrícula foram preenchidos pelo cadastro.' })),
-      el('button', { type: 'button', className: 'secondary', textContent: 'Não sou eu', onclick: forgetOfficer })
-    );
-    banner.classList.remove('hidden');
+  function showBanner() {
+    const who = officer ? officer.posto + ' ' + officer.nome : (adminSession && adminSession.email) || '';
+    const info = officer ? 'Matrícula ' + officer.matricula + '. Posto, nome e matrícula vêm do seu cadastro.' : 'Conectado como gestor. Para enviar relatórios, a conta precisa ter cadastro de oficial.';
+    const kids = [el('div', {}, el('strong', { textContent: 'Conectado: ' + who }), el('span', { textContent: info }))];
+    const btns = el('div', { className: 'acesso-btns' });
+    if (gestor) btns.append(el('button', { type: 'button', className: 'secondary', textContent: 'Painel do gestor', onclick: () => openAdmin() }));
+    btns.append(el('button', { type: 'button', className: 'secondary', textContent: 'Sair', onclick: logout }));
+    kids.push(btns); banner.replaceChildren(...kids); banner.classList.remove('hidden');
   }
-  function forgetOfficer() {
-    store.set(''); officer = null; unlockIdentity();
-    ['Posto do oficial', 'Oficial', 'Matrícula'].forEach(n => { form.elements[n].value = ''; });
-    banner.classList.add('hidden');
-    form.dispatchEvent(new Event('input', { bubbles: true }));
-  }
-  async function loadAccess() {
-    const hash = new URLSearchParams(location.hash.replace(/^#/, ''));
-    const fromLink = hash.get('acesso');
-    if (fromLink) { hash.delete('acesso'); const rest = hash.toString(); history.replaceState(null, '', location.pathname + location.search + (rest ? '#' + rest : '')); }
-    const token = (fromLink || store.get()).trim().toLowerCase();
-    if (!token || current.id) return; // link de edição de relatório tem prioridade
-    try {
-      officer = await rpc('ler_acesso_oficial', { p_token: token });
-      store.set(token); lockIdentity(officer); showBanner(officer);
-    } catch (e) {
-      if (/inválido|desativado/i.test(e.message)) store.set('');
-      if (fromLink) { banner.replaceChildren(el('div', {}, el('strong', { textContent: 'Link de acesso não reconhecido' }), el('span', { textContent: e.message }))); banner.classList.remove('hidden'); }
-    }
-  }
-  // O relatório enviado pelo link fica vinculado ao cadastro do oficial.
-  const basePayload = payload;
-  payload = function () { const p = basePayload(); const t = officer && !adminEditing ? store.get() : ''; if (t) p.acesso = t; return p; };
-  // Ao abrir um relatório para edição (gestor), libera os campos travados.
   const baseRestore = restore;
-  restore = function (report) { unlockIdentity(); banner.classList.add('hidden'); return baseRestore(report); };
-  loadAccess();
+  restore = function (report) { unlockIdentity(); const r = baseRestore(report); if (officer && !adminEditing) lockIdentity(officer); return r; };
 
-  /* ---------------- Cadastro (autocadastro) e Login ---------------- */
-  const authDlg = el('dialog', { className: 'of-login' }); document.body.append(authDlg);
-  const field = (label, input) => el('div', { className: input.dataset.wide ? 'wide' : '' }, el('label', { htmlFor: input.id, textContent: label }), input);
+  // Envio do relatório: sempre com o login do oficial.
+  const baseCall = call;
+  call = async function (action, ...args) {
+    if (action !== 'saveReport') return baseCall(action, ...args);
+    if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
+    const t = await adminToken();
+    if (!t) { showGate('login', 'Sua sessão expirou. Entre novamente; os dados do relatório continuam no formulário.'); throw new Error('Faça login para enviar o relatório'); }
+    let res; try { res = await fetch(SB_URL + '/rest/v1/rpc/salvar_relatorio', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + t }, body: JSON.stringify({ p: args[0] }) }); }
+    catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
+    let data = null; try { data = await res.json(); } catch {}
+    if (!res.ok) {
+      if (res.status === 401) { setSession(null); showGate('login', 'Sua sessão expirou. Entre novamente; os dados do relatório continuam no formulário.'); throw new Error('Sessão expirada'); }
+      throw new Error((data && data.code === 'P0001' && data.message) || 'Falha no banco de dados' + (data && data.code ? ' (' + data.code + ')' : '') + '. Tente novamente.');
+    }
+    if (data && data.token) data.editUrl = BOOT.base + '?id=' + encodeURIComponent(data.id) + '#chave=' + encodeURIComponent(data.token);
+    return data;
+  };
+
+  /* ---------------- Tela de acesso (login obrigatório) ---------------- */
+  const gate = el('div', { className: 'gate', id: 'gate', role: 'dialog' }); gate.setAttribute('aria-modal', 'true'); gate.setAttribute('aria-labelledby', 'gate-title');
+  const gateCard = el('div', { className: 'gate-card' });
+  gate.append(el('div', { className: 'gate-brand' }, el('strong', { textContent: 'CPR-L | Relatório de serviço' }), el('span', { textContent: 'Região Maria Quitéria' })), gateCard);
+  document.body.append(gate);
+  const page = [document.querySelector('header'), document.querySelector('main'), document.querySelector('.footer')].filter(Boolean);
+  function setGate(on) { gate.classList.toggle('hidden', !on); page.forEach(x => { x.inert = on; }); document.body.classList.toggle('gate-open', on); }
+  const field = (label, input, wide) => el('div', { className: wide ? 'wide' : '' }, el('label', { htmlFor: input.id, textContent: label }), input);
   const pwField = (id, label, autocomplete) => {
     const i = el('input', { type: 'password', id, required: true, maxLength: 72, autocomplete });
     const v = el('input', { type: 'checkbox' }); v.onchange = () => { i.type = v.checked ? 'text' : 'password'; };
     return { input: i, cell: el('div', {}, el('label', { htmlFor: id, textContent: label }), i, el('label', { className: 'of-ver' }, v, ' Mostrar senha')) };
   };
-  async function enterAsOfficer(session) {
-    const r = await fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, body: '{}' });
-    const d = await r.json().catch(() => null);
-    if (!r.ok) throw new Error((d && d.code === 'P0001' && d.message) || 'Não foi possível carregar seu cadastro.');
-    if (current.id) throw new Error('Você está editando um relatório pelo link de edição. Abra o formulário em branco para entrar.');
-    store.set(d.token); officer = d; lockIdentity(d); showBanner(d);
-    return d;
+  const linkBtn = (text, onclick) => el('button', { type: 'button', className: 'gate-link', textContent: text, onclick });
+  function errorOn(i, msg) { mark(i, true); if (msg) i.parentElement.querySelector('.error-msg').textContent = msg; }
+
+  async function afterLogin(s) {
+    setSession(s);
+    const t = s.access_token, h = { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + t };
+    const [ra, rc] = await Promise.all([
+      fetch(SB_URL + '/rest/v1/rpc/e_admin', { method: 'POST', headers: h, body: '{}' }),
+      fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: h, body: '{}' })]);
+    gestor = ra.ok && (await ra.json().catch(() => false)) === true;
+    const cad = await rc.json().catch(() => null);
+    if (rc.ok) { officer = cad; lockIdentity(cad); }
+    else { officer = null; unlockIdentity(); if (!gestor) { setSession(null); throw new Error((cad && cad.code === 'P0001' && cad.message) || 'Não foi possível carregar seu cadastro.'); } }
+    showBanner(); setGate(false);
+    if (gestor && !officer) openAdmin();
   }
-  async function isAdminToken(token) {
-    const r = await fetch(SB_URL + '/rest/v1/rpc/e_admin', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + token }, body: '{}' });
-    return r.ok && (await r.json().catch(() => false)) === true;
+  async function logout() {
+    const t = adminSession && adminSession.access_token;
+    if (t) fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t } }).catch(() => {});
+    setSession(null); officer = null; gestor = false; unlockIdentity();
+    ['Posto do oficial', 'Oficial', 'Matrícula'].forEach(n => { form.elements[n].value = ''; });
+    banner.classList.add('hidden'); const dlg = document.getElementById('admin-info'); if (dlg.open) dlg.close();
+    showGate('login', 'Você saiu.');
   }
-  async function loginDialog() {
-    if (adminSession && await adminToken()) { openAdmin(); return; }
-    const email = el('input', { type: 'email', id: 'lg-email', required: true, autocomplete: 'username' }); email.dataset.wide = '1';
+
+  function showGate(view, msg) {
+    setGate(true);
+    ({ login: viewLogin, cadastro: viewSignup, esqueci: viewForgot }[view] || viewLogin)(msg);
+  }
+  function viewLogin(msg) {
+    const email = el('input', { type: 'email', id: 'lg-email', required: true, autocomplete: 'username', maxLength: 160 });
     const pw = pwField('lg-pass', 'Senha', 'current-password'); pw.cell.className = 'wide';
-    const st = el('p', { className: 'hint wide', role: 'status' });
-    const go = el('button', { type: 'submit', textContent: 'Entrar' });
-    const f = el('form', { className: 'grid', noValidate: true }, field('E-mail', email), pw.cell, st,
-      el('div', { className: 'actions wide' }, el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => authDlg.close() }), go));
+    const st = el('p', { className: 'hint wide gate-status', role: 'status', textContent: msg || '' });
+    const go = el('button', { type: 'submit', className: 'wide', textContent: 'Entrar' });
+    const f = el('form', { className: 'grid', noValidate: true }, field('E-mail', email, true), pw.cell, st, go);
     f.onsubmit = async e => {
-      e.preventDefault(); if (!email.value.trim() || !pw.input.value) { st.textContent = 'Informe e-mail e senha.'; return; }
+      e.preventDefault(); st.textContent = '';
+      if (!email.value.trim() || !email.checkValidity()) return errorOn(email, 'Informe seu e-mail.');
+      if (!pw.input.value) return errorOn(pw.input, 'Informe sua senha.');
       go.disabled = true; go.textContent = 'Entrando…';
-      try {
-        if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
-        const s = await authRequest('password', { email: email.value.trim(), password: pw.input.value });
-        if (await isAdminToken(s.access_token)) { setSession(s); authDlg.close(); openAdmin(); return; }
-        setSession(null); await enterAsOfficer(s); authDlg.close();
-      } catch (err) { st.textContent = err.message; } finally { go.disabled = false; go.textContent = 'Entrar'; }
+      try { if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).'); await afterLogin(await authRequest('password', { email: email.value.trim(), password: pw.input.value })); }
+      catch (err) { st.textContent = err.message; } finally { go.disabled = false; go.textContent = 'Entrar'; }
     };
-    authDlg.replaceChildren(el('h2', { textContent: 'Login' }), el('p', { className: 'sub', textContent: 'Entre com o e-mail e a senha do seu cadastro.' }), f);
-    authDlg.showModal(); email.focus();
+    gateCard.replaceChildren(el('h2', { id: 'gate-title', textContent: 'Entrar' }), el('p', { className: 'sub', textContent: 'Faça login para preencher o relatório de serviço.' }), f,
+      el('div', { className: 'gate-links' }, linkBtn('Esqueci minha senha', () => showGate('esqueci')), el('span', { textContent: 'Ainda não tem cadastro?' }), linkBtn('Cadastre-se', () => showGate('cadastro'))));
+    email.focus();
   }
-  function signupDialog() {
-    const nome = el('input', { id: 'cd-nome', required: true, maxLength: 120, autocomplete: 'name' });
+  function viewSignup() {
     const posto = el('select', { id: 'cd-posto', required: true }); posto.add(new Option('Selecione', '')); POSTOS.forEach(x => posto.add(new Option(x, x)));
-    const mat = el('input', { id: 'cd-mat', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'off' });
+    const nome = el('input', { id: 'cd-nome', required: true, maxLength: 120, autocomplete: 'name' });
+    const mat = el('input', { id: 'cd-mat', required: true, inputMode: 'numeric', maxLength: 16, autocomplete: 'off', placeholder: 'Até ' + MAT_MAX + ' dígitos' });
+    const pw = pwField('cd-senha', 'Senha * (mínimo 8 caracteres)', 'new-password');
+    const pw2 = pwField('cd-senha2', 'Confirmar senha *', 'new-password');
     const mail = el('input', { id: 'cd-mail', type: 'email', required: true, maxLength: 160, autocomplete: 'email', placeholder: 'nome@exemplo.com' });
     const tel = el('input', { id: 'cd-tel', type: 'tel', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'tel', placeholder: 'DDD + número, ex.: 71999998888' });
-    [[mat, 15], [tel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
-    const pw = pwField('cd-senha', 'Senha * (mínimo 8 caracteres)', 'new-password');
-    const st = el('p', { className: 'hint wide', role: 'status' });
-    const go = el('button', { type: 'submit', textContent: 'Salvar cadastro' });
+    [[mat, MAT_MAX], [tel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
+    const st = el('p', { className: 'hint wide gate-status', role: 'status' });
+    const go = el('button', { type: 'submit', className: 'wide', textContent: 'Salvar cadastro' });
     const f = el('form', { className: 'grid', noValidate: true },
-      field('Posto *', posto), field('Nome completo *', nome), field('Matrícula *', mat), pw.cell, field('E-mail *', mail), field('Telefone (WhatsApp) *', tel), st,
-      el('div', { className: 'actions wide' }, el('button', { type: 'button', className: 'secondary', textContent: 'Voltar', onclick: () => authDlg.close() }), go));
+      field('Posto *', posto), field('Nome completo *', nome), field('Matrícula *', mat, true), pw.cell, pw2.cell, field('E-mail *', mail), field('Telefone (WhatsApp) *', tel), st, go);
     f.onsubmit = async e => {
-      e.preventDefault();
-      const checks = [[posto, !posto.value, ''], [nome, nome.value.trim().length < 3, 'Informe o nome completo.'], [mat, !mat.value, ''], [pw.input, pw.input.value.length < 8, 'A senha deve ter pelo menos 8 caracteres.'],
+      e.preventDefault(); st.textContent = '';
+      const checks = [[posto, !posto.value, ''], [nome, nome.value.trim().length < 3, 'Informe o nome completo.'],
+        [mat, !/^\d{1,8}$/.test(mat.value), 'A matrícula deve ter até ' + MAT_MAX + ' dígitos.'],
+        [pw.input, pw.input.value.length < 8, 'A senha deve ter pelo menos 8 caracteres.'],
+        [pw2.input, !pw2.input.value || pw2.input.value !== pw.input.value, 'As senhas não conferem.'],
         [mail, !mail.value || !mail.checkValidity(), 'Informe um e-mail válido.'], [tel, !/^\d{10,11}$/.test(tel.value), 'Use DDD + número (10 ou 11 dígitos).']];
-      checks.forEach(([i, bad, msg]) => { mark(i, bad); if (bad && i.value && msg) i.parentElement.querySelector('.error-msg').textContent = msg; });
+      checks.forEach(([i, bad, m]) => { mark(i, bad); if (bad && m && (i.value || i === pw2.input)) i.parentElement.querySelector('.error-msg').textContent = m; });
       const first = checks.find(c => c[1]); if (first) { first[0].focus(); return; }
-      go.disabled = true; go.textContent = 'Salvando…'; st.textContent = '';
+      go.disabled = true; go.textContent = 'Salvando…';
       try {
         if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
-        let res; try { res = await fetch(SB_URL + '/functions/v1/cadastrar-oficial', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + SB_KEY }, body: JSON.stringify({ nome: nome.value, posto: posto.value, matricula: mat.value, email: mail.value.trim(), telefone: tel.value, senha: pw.input.value }) }); }
-        catch { throw new Error('Não foi possível conectar. Verifique a internet e tente novamente.'); }
-        const d = await res.json().catch(() => null);
-        if (!res.ok) throw new Error((d && (d.message || d.msg)) || 'Não foi possível salvar o cadastro.');
+        await fn('cadastrar-oficial', { posto: posto.value, nome: nome.value, matricula: mat.value, email: mail.value.trim(), telefone: tel.value, senha: pw.input.value });
         go.textContent = 'Entrando…';
-        const s = await authRequest('password', { email: mail.value.trim(), password: pw.input.value });
-        await enterAsOfficer(s);
-        authDlg.replaceChildren(el('h2', { textContent: 'Cadastro concluído' }),
-          el('p', { textContent: d.posto + ' ' + d.nome + ', seu cadastro foi salvo. Seus dados já estão no relatório. Nas próximas vezes, use ⚙ → Login com o e-mail ' + d.email + '.' }),
-          el('div', { className: 'actions' }, el('button', { type: 'button', textContent: 'Preencher relatório', onclick: () => authDlg.close() })));
+        await afterLogin(await authRequest('password', { email: mail.value.trim(), password: pw.input.value }));
+        info.textContent = 'Cadastro concluído. Bem-vindo, ' + officer.posto + ' ' + officer.nome + '.';
       } catch (err) { st.textContent = err.message; go.disabled = false; go.textContent = 'Salvar cadastro'; }
     };
-    authDlg.replaceChildren(el('h2', { textContent: 'Cadastro do oficial' }), el('p', { className: 'sub', textContent: 'Preencha seus dados e crie sua senha. Depois, use ⚙ → Login para entrar.' }), f);
-    authDlg.showModal(); posto.focus();
+    gateCard.replaceChildren(el('h2', { id: 'gate-title', textContent: 'Cadastro do oficial' }), el('p', { className: 'sub', textContent: 'Preencha seus dados e crie sua senha de acesso.' }), f,
+      el('div', { className: 'gate-links' }, el('span', { textContent: 'Já tem cadastro?' }), linkBtn('Entrar', () => showGate('login'))));
+    posto.focus();
   }
+  function viewForgot() {
+    const email = el('input', { type: 'email', id: 'fg-email', required: true, autocomplete: 'username', maxLength: 160 });
+    const st = el('p', { className: 'hint wide gate-status', role: 'status' });
+    const go = el('button', { type: 'submit', className: 'wide', textContent: 'Enviar link para nova senha' });
+    const f = el('form', { className: 'grid', noValidate: true }, field('E-mail cadastrado', email, true), st, go);
+    f.onsubmit = async e => {
+      e.preventDefault(); st.textContent = '';
+      if (!email.value.trim() || !email.checkValidity()) return errorOn(email, 'Informe seu e-mail.');
+      go.disabled = true; go.textContent = 'Enviando…';
+      try {
+        const r = await fetch(SB_URL + '/auth/v1/recover?redirect_to=' + encodeURIComponent(SITE), { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: SB_KEY }, body: JSON.stringify({ email: email.value.trim() }) });
+        if (r.status === 429) throw new Error('Muitos pedidos em pouco tempo. Aguarde alguns minutos e tente de novo.');
+        if (!r.ok) throw new Error('Não foi possível enviar agora. Tente novamente.');
+        st.textContent = 'Pronto. Se o e-mail estiver cadastrado, você receberá um link para criar uma nova senha. Confira também a caixa de spam.';
+        go.textContent = 'Enviar novamente';
+      } catch (err) { st.textContent = err.message; go.textContent = 'Enviar link para nova senha'; } finally { go.disabled = false; }
+    };
+    gateCard.replaceChildren(el('h2', { id: 'gate-title', textContent: 'Esqueci minha senha' }), el('p', { className: 'sub', textContent: 'Informe o e-mail do seu cadastro. Enviaremos um link para você criar uma nova senha.' }), f,
+      el('div', { className: 'gate-links' }, linkBtn('Voltar para o login', () => showGate('login'))));
+    email.focus();
+  }
+  function viewNewPassword(session) {
+    setGate(true);
+    const pw = pwField('np-senha', 'Nova senha (mínimo 8 caracteres)', 'new-password'); pw.cell.className = 'wide';
+    const pw2 = pwField('np-senha2', 'Confirmar nova senha', 'new-password'); pw2.cell.className = 'wide';
+    const st = el('p', { className: 'hint wide gate-status', role: 'status' });
+    const go = el('button', { type: 'submit', className: 'wide', textContent: 'Salvar nova senha' });
+    const f = el('form', { className: 'grid', noValidate: true }, pw.cell, pw2.cell, st, go);
+    f.onsubmit = async e => {
+      e.preventDefault(); st.textContent = '';
+      if (pw.input.value.length < 8) return errorOn(pw.input, 'A senha deve ter pelo menos 8 caracteres.');
+      if (pw2.input.value !== pw.input.value) return errorOn(pw2.input, 'As senhas não conferem.');
+      go.disabled = true; go.textContent = 'Salvando…';
+      try {
+        const r = await fetch(SB_URL + '/auth/v1/user', { method: 'PUT', headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + session.access_token }, body: JSON.stringify({ password: pw.input.value }) });
+        const d = await r.json().catch(() => null);
+        if (!r.ok) throw new Error(r.status === 401 ? 'O link expirou. Peça um novo em "Esqueci minha senha".' : /same|different/i.test((d && (d.msg || d.message)) || '') ? 'A nova senha deve ser diferente da anterior.' : 'Não foi possível salvar a nova senha.');
+        await afterLogin(session); info.textContent = 'Senha alterada com sucesso.';
+      } catch (err) { st.textContent = err.message; go.disabled = false; go.textContent = 'Salvar nova senha'; }
+    };
+    gateCard.replaceChildren(el('h2', { id: 'gate-title', textContent: 'Criar nova senha' }), f,
+      el('div', { className: 'gate-links' }, linkBtn('Voltar para o login', () => showGate('login'))));
+    pw.input.focus();
+  }
+
+  // Engrenagem: Sair (e Painel do gestor, para gestores).
+  const menu = document.querySelector('.settings-menu');
+  function buildMenu() {
+    const items = [];
+    if (gestor) items.push(el('button', { type: 'button', textContent: 'Painel do gestor', onclick: () => { document.querySelector('.settings').open = false; openAdmin(); } }));
+    items.push(el('button', { type: 'button', textContent: 'Sair', onclick: () => { document.querySelector('.settings').open = false; logout(); } }));
+    menu.replaceChildren(...items);
+  }
+  document.querySelector('.settings summary').addEventListener('click', buildMenu);
+
+  // Início: link de nova senha, sessão salva ou tela de login.
+  (async function start() {
+    setGate(true); gateCard.replaceChildren(el('p', { className: 'sub', textContent: 'Carregando…' })); document.body.classList.add('gate-ready');
+    const h = new URLSearchParams(location.hash.replace(/^#/, ''));
+    if (h.get('type') === 'recovery' && h.get('access_token')) {
+      history.replaceState(null, '', location.pathname + location.search);
+      viewNewPassword({ access_token: h.get('access_token'), refresh_token: h.get('refresh_token') || '', expires_at: Date.now() + ((Number(h.get('expires_in')) || 3600) - 60) * 1000, email: '' });
+      return;
+    }
+    if (h.get('error_code') || h.get('error')) {
+      history.replaceState(null, '', location.pathname + location.search);
+      showGate('login', /expired/i.test(h.get('error_code') || h.get('error_description') || '') ? 'O link de nova senha expirou. Peça outro em "Esqueci minha senha".' : 'Link inválido. Peça outro em "Esqueci minha senha".');
+      return;
+    }
+    if (await adminToken()) { try { await afterLogin(adminSession); return; } catch {} }
+    showGate('login');
+  })();
 
   /* ---------------- Painel do gestor: aba Oficiais ---------------- */
   let wantedTab = '';
@@ -188,12 +263,13 @@
     const formFirst = wantedTab === 'oficiais';
     await baseOpenAdmin();
     const dlg = document.getElementById('admin-info'), bar = dlg.querySelector(':scope > .actions');
-    if (!bar || dlg.querySelector('.admin-tabs')) return; // ainda na tela de login
+    if (!bar || dlg.querySelector('.admin-tabs')) return;
+    [...bar.querySelectorAll('button')].forEach(b => { if (/Sair/.test(b.textContent)) b.remove(); });
     const list = bar.nextElementSibling, panel = el('div', { className: 'hidden' });
     const tRep = el('button', { type: 'button', textContent: 'Relatórios' }), tOf = el('button', { type: 'button', textContent: 'Oficiais' });
     [tRep, tOf].forEach(b => b.setAttribute('role', 'tab'));
     const tabs = el('div', { className: 'admin-tabs' }, tRep, tOf); tabs.setAttribute('role', 'tablist');
-    bar.after(tabs); dlg.append(panel); const h = dlg.querySelector('h2'); if (h) h.textContent = 'Administração';
+    bar.after(tabs); dlg.append(panel); const hh = dlg.querySelector('h2'); if (hh) hh.textContent = 'Painel do gestor';
     const show = which => {
       const rep = which !== 'oficiais';
       if (list) list.classList.toggle('hidden', !rep); panel.classList.toggle('hidden', rep);
@@ -203,13 +279,6 @@
     tRep.onclick = () => show('relatorios'); tOf.onclick = () => show('oficiais');
     show(wantedTab); wantedTab = '';
   };
-  // Engrenagem: somente Cadastro e Login (o painel do gestor abre pelo Login).
-  const signupBtn = el('button', { type: 'button', id: 'menu-cadastro', textContent: 'Cadastro' });
-  const loginBtn = el('button', { type: 'button', id: 'menu-login', textContent: 'Login' });
-  const menu = document.querySelector('.settings-menu'); menu.replaceChildren(signupBtn, loginBtn);
-  signupBtn.onclick = () => { document.querySelector('.settings').open = false; signupDialog(); };
-  loginBtn.onclick = () => { document.querySelector('.settings').open = false; loginDialog(); };
-  if (/(^|&)aba=oficiais(&|$)/.test(location.search.slice(1)) && !BOOT.admin) openAdmin('oficiais');
 
   function officersPanel(root, openFormNow) {
     let rows = [];
@@ -223,10 +292,10 @@
     // Formulário de cadastro / edição
     const fPosto = el('select', { id: 'of-posto', required: true }); fPosto.add(new Option('Selecione', '')); POSTOS.forEach(p => fPosto.add(new Option(p, p)));
     const fNome = el('input', { id: 'of-nome', required: true, maxLength: 120, autocomplete: 'off' });
-    const fMat = el('input', { id: 'of-mat', required: true, inputMode: 'numeric', maxLength: 24, autocomplete: 'off' });
+    const fMat = el('input', { id: 'of-mat', required: true, inputMode: 'numeric', maxLength: 16, autocomplete: 'off', placeholder: 'Até ' + MAT_MAX + ' dígitos' });
     const fTel = el('input', { id: 'of-tel', type: 'tel', required: true, inputMode: 'numeric', maxLength: 24, placeholder: 'DDD + número, ex.: 71999998888' });
     const fMail = el('input', { id: 'of-mail', type: 'email', required: true, maxLength: 160, placeholder: 'nome@exemplo.com' });
-    [[fMat, 15], [fTel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
+    [[fMat, MAT_MAX], [fTel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
     const fSenha = el('input', { id: 'of-senha', type: 'password', maxLength: 72, autocomplete: 'new-password' });
     const fVer = el('input', { type: 'checkbox', id: 'of-ver' }); fVer.onchange = () => { fSenha.type = fVer.checked ? 'text' : 'password'; };
     const senhaLabel = el('label', { htmlFor: 'of-senha' });
@@ -240,7 +309,7 @@
     const fForm = el('form', { className: 'grid of-form hidden', noValidate: true },
       fTitle, cell('Nome completo *', fNome, true), cell('Posto *', fPosto), cell('Matrícula *', fMat),
       cell('E-mail *', fMail), cell('Telefone (WhatsApp) *', fTel), senhaCell, cell('Papel', fPapel),
-      el('p', { className: 'hint wide', textContent: 'O oficial entra com este e-mail e esta senha em ⚙ → Login. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
+      el('p', { className: 'hint wide', textContent: 'O oficial entra no site com este e-mail e esta senha. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
     let editing = null;
     const openForm = o => {
       editing = o || null; fTitle.textContent = o ? 'Editar oficial' : 'Cadastrar oficial'; fStatus.textContent = '';
@@ -254,7 +323,7 @@
     addBtn.onclick = () => openForm(); cancel.onclick = closeForm;
     fForm.onsubmit = async e => {
       e.preventDefault();
-      const bad = [[fPosto, !fPosto.value], [fMat, !fMat.value], [fNome, fNome.value.trim().length < 3], [fTel, !/^\d{10,11}$/.test(fTel.value)], [fMail, !fMail.value || !fMail.checkValidity()], [fSenha, (fSenha.required && !fSenha.value) || (fSenha.value && fSenha.value.length < 8)]];
+      const bad = [[fPosto, !fPosto.value], [fMat, !/^\d{1,8}$/.test(fMat.value)], [fNome, fNome.value.trim().length < 3], [fTel, !/^\d{10,11}$/.test(fTel.value)], [fMail, !fMail.value || !fMail.checkValidity()], [fSenha, (fSenha.required && !fSenha.value) || (fSenha.value && fSenha.value.length < 8)]];
       bad.forEach(([i, b]) => { mark(i, !!b); if (b && i.value) i.parentElement.querySelector('.error-msg').textContent = i === fTel ? 'Use DDD + número (10 ou 11 dígitos).' : i === fSenha ? 'A senha deve ter pelo menos 8 caracteres.' : i === fNome ? 'Informe o nome completo.' : 'Confira o valor informado.'; });
       const first = bad.find(([, b]) => b); if (first) { first[0].focus(); return; }
       save.disabled = true; save.textContent = 'Salvando…';
@@ -267,24 +336,19 @@
     };
 
     function card(o) {
-      const link = accessLink(o.token);
       const pill = el('span', { className: 'of-pill' + (o.ativo ? '' : ' off'), textContent: o.ativo ? 'Ativo' : 'Desativado' });
-      const info = [ 'Matrícula ' + o.matricula, o.telefone ? fmtTel(o.telefone) : '', o.email || '', o.papel === 'gestor' ? 'Gestor' : '', o.tem_login ? 'Com login' : 'Sem login', (o.relatorios || 0) + ' relatório(s) pelo link' ].filter(Boolean).join(' · ');
+      const info = [ 'Matrícula ' + o.matricula, o.telefone ? fmtTel(o.telefone) : '', o.email || '', o.papel === 'gestor' ? 'Gestor' : '', o.tem_login ? 'Com login' : 'Sem login', (o.relatorios || 0) + ' relatório(s) enviado(s)' ].filter(Boolean).join(' · ');
       const actions = el('div', { className: 'of-actions' });
-      if (o.ativo) {
-        actions.append(el('button', { type: 'button', className: 'secondary', textContent: 'Copiar link', onclick: () => copyText(link, status) }));
-        if (o.telefone) {
-          let tel = digits(o.telefone); if (!(tel.startsWith('55') && tel.length >= 12)) tel = '55' + tel;
-          const msg = 'Olá, ' + o.posto + ' ' + o.nome + '. Este é o seu link de acesso ao Relatório de Serviço do CPR-L:\n' + link + '\n\nEle preenche automaticamente posto, nome e matrícula. É pessoal: não compartilhe.';
-          actions.append(el('a', { className: 'btn-link', href: 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener', textContent: 'Enviar no WhatsApp' }));
-        }
+      if (o.ativo && o.telefone) {
+        let tel = digits(o.telefone); if (!(tel.startsWith('55') && tel.length >= 12)) tel = '55' + tel;
+        const msg = 'Olá, ' + o.posto + ' ' + o.nome + '. Acesse o Relatório de Serviço do CPR-L:\n' + SITE + '\n\nEntre com o seu e-mail (' + o.email + ') e a sua senha. Se não lembrar a senha, use "Esqueci minha senha".';
+        actions.append(el('a', { className: 'btn-link', href: 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener', textContent: 'Enviar acesso no WhatsApp' }));
       }
       actions.append(el('button', { type: 'button', className: 'secondary', textContent: 'Editar', onclick: () => openForm(o) }));
       const confirmBtn = (label, ask, run) => { const b = el('button', { type: 'button', className: 'secondary', textContent: label }); b.onclick = async () => { if (!b.dataset.ask) { b.dataset.ask = '1'; b.textContent = ask; setTimeout(() => { if (b.isConnected) { delete b.dataset.ask; b.textContent = label; } }, 5000); return; } b.disabled = true; try { await run(); } catch (err) { status.textContent = err.message; b.disabled = false; } }; return b; };
-      if (o.ativo) actions.append(confirmBtn('Novo link', 'Confirmar? O link atual deixará de funcionar', async () => { await rpc('admin_novo_link_oficial', { p_id: o.id }, true); await load(); status.textContent = 'Novo link gerado para ' + o.posto + ' ' + o.nome + '. Envie o link novo.'; }));
       actions.append(o.ativo
-        ? confirmBtn('Desativar', 'Confirmar desativação', async () => { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: false }, true); await load(); status.textContent = o.posto + ' ' + o.nome + ' desativado. O link dele não funciona mais.'; })
-        : el('button', { type: 'button', className: 'secondary', textContent: 'Reativar', onclick: async () => { try { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: true }, true); await load(); status.textContent = 'Oficial reativado. O link anterior voltou a funcionar.'; } catch (err) { status.textContent = err.message; } } }));
+        ? confirmBtn('Desativar', 'Confirmar desativação', async () => { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: false }, true); await load(); status.textContent = o.posto + ' ' + o.nome + ' desativado. Ele não consegue mais entrar nem enviar relatórios.'; })
+        : el('button', { type: 'button', className: 'secondary', textContent: 'Reativar', onclick: async () => { try { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: true }, true); await load(); status.textContent = 'Oficial reativado.'; } catch (err) { status.textContent = err.message; } } }));
       return el('div', { className: 'of-card' + (o.ativo ? '' : ' inactive') },
         el('div', { className: 'of-top' }, el('strong', { textContent: o.posto + ' ' + o.nome }), pill),
         el('div', { className: 'hint', textContent: info }), actions);
@@ -299,7 +363,7 @@
     }
     async function load() { rows = await rpc('admin_listar_oficiais', {}, true); render(); }
     search.addEventListener('input', render);
-    root.append(el('p', { className: 'sub', textContent: 'Oficiais cadastrados (pelo próprio site em ⚙ → Cadastro, ou aqui pelo gestor). Edite, desative ou envie o link de acesso individual.' }), head, fForm, search, status, list);
+    root.append(el('p', { className: 'sub', textContent: 'Oficiais cadastrados pelo próprio site (Cadastre-se) ou aqui pelo gestor. Edite, desative ou envie o acesso pelo WhatsApp.' }), head, fForm, search, status, list);
     list.textContent = 'Carregando oficiais…';
     load().catch(e => { list.replaceChildren(); status.textContent = e.message; });
     if (openFormNow) openForm();
