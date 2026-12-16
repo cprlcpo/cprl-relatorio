@@ -212,7 +212,7 @@
         const passado = k < HOJE, falta = es.filter(e => !e.relatorio).length;
         // vermelho: já passou e falta relatório · azul: relatórios enviados · preto: ainda não executado
         const cor = passado ? (falta ? 'st-pend' : (es.length || its.length ? 'st-ok' : '')) : (es.length ? (falta || !es.length ? 'st-fut' : 'st-ok') : (its.length ? 'st-ok' : ''));
-        const curto = e => { const p = e.nome.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + p[0] + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
+        const curto = e => { const nm = String(e.nome || e.oficial || '').replace(/^(Cel|Ten Cel|Maj|Cap|Ten|Asp Of)\s+PM\s+/i, '').trim(); const p = nm.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + (p[0] || '') + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
         const linhas = es.map(e => el('span', { className: 'cal-p' + (e.relatorio ? ' ok' : passado ? ' pend' : ''), title: e.oficial + ' · ' + e.funcao + ' · ' + (e.codigo === 'C1' ? 'Dia (07h às 19h)' : 'Noite (19h às 07h)') + (e.relatorio ? ' · relatório enviado' : passado ? ' · sem relatório' : '') },
           el('b', { textContent: (e.relatorio ? '✓ ' : '') + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), ' ' + curto(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '')));
         const extras = its.filter(r => !es.some(e => e.relatorio === r.id)).length;
@@ -328,7 +328,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216h';
+    const APP_V = '20261216i';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
