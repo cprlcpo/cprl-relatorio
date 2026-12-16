@@ -184,16 +184,17 @@
     const next = el('button', { type: 'button', className: 'btn outline', textContent: '›', ariaLabel: 'Próximo mês' });
     const today = el('button', { type: 'button', className: 'btn outline', textContent: 'Hoje' });
     const resumo = el('p', { className: 'muted', role: 'status' }), grid = el('div', { className: 'cal-grid' }), dayBox = el('div', { className: 'cal-day' });
-    root.append(el('div', { className: 'cal-head' }, prev, title, next, today), resumo, grid, dayBox);
+    const legenda = el('div', { className: 'cal-leg' }, el('span', {}, el('i', { className: 'st-pend' }), 'Relatório pendente'), el('span', {}, el('i', { className: 'st-ok' }), 'Relatório enviado'), el('span', {}, el('i', { className: 'st-fut' }), 'Ainda não executado'), el('span', { textContent: '✓ = enviou o relatório · (Adj) = Adjunto ao Superior de Dia · demais = Coordenador Regional' }));
+    root.append(el('div', { className: 'cal-head' }, prev, title, next, today), legenda, resumo, grid, dayBox);
     function showDay(d) {
       sel = d; [...grid.querySelectorAll('.cal-cell')].forEach(c => c.classList.toggle('sel', c.dataset.d === d));
       const items = rows.filter(r => r.data === d), escDia = esc.filter(e => e.data === d);
-      const escBox = escDia.length ? el('div', { className: 'esc-box' }, el('p', { className: 'paneltitle', style: 'margin:0 0 8px', textContent: 'Escala do dia · ' + escDia[0].funcao }),
+      const escBox = escDia.length ? el('div', { className: 'esc-box' }, el('p', { className: 'paneltitle', style: 'margin:0 0 8px', textContent: 'Escala do dia' }),
         ...escDia.map(e => {
           const st = e.relatorio ? ['ok', 'Relatório enviado'] : d < HOJE ? ['warn', 'Sem relatório'] : ['', d === HOJE ? 'De serviço hoje' : 'Previsto'];
           return el('div', { className: 'esc-item' },
-            el('div', {}, el('b', { textContent: (e.codigo === 'C1' ? 'C1 · 07h às 19h' : e.codigo === 'C2' ? 'C2 · 19h às 07h' : e.codigo) + ' — ' + e.oficial }),
-              el('div', { className: 'muted', style: 'font-size:12px;margin-top:2px', textContent: [e.opm, 'Matrícula ' + e.matricula, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
+            el('div', {}, el('b', { textContent: (e.codigo === 'C1' ? 'Dia · 07h às 19h' : e.codigo === 'C2' ? 'Noite · 19h às 07h' : e.codigo) + ' — ' + e.oficial }),
+              el('div', { className: 'muted', style: 'font-size:12px;margin-top:2px', textContent: [e.funcao, e.opm, 'Matrícula ' + e.matricula, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
             el('span', { className: 'pill ' + st[0], textContent: st[1] }));
         })) : null;
       dayBox.replaceChildren(...(escBox ? [escBox] : []), el('h3', { textContent: br(d) + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') }),
@@ -207,13 +208,17 @@
       const cells = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(w => el('div', { className: 'cal-wd', textContent: w }));
       for (let i = 0; i < first; i++) cells.push(el('div'));
       for (let d = 1; d <= dias; d++) {
-        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k), es = esc.filter(e => e.data === k), falta = es.filter(e => !e.relatorio && k < HOJE).length;
-        const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length, ou = its.length - di - no;
-        const b = el('button', { type: 'button', className: 'cal-cell' + (its.length ? ' has' : '') + (k === HOJE ? ' today' : ''), onclick: () => showDay(k) },
-          el('span', { className: 'cal-n', textContent: String(d) }),
-          es.length ? el('span', { className: 'cal-e' + (falta ? ' falta' : ''), textContent: 'Escala ' + es.length + (falta ? ' · ' + falta + ' sem rel.' : '') }) : null,
-          its.length ? el('span', { className: 'cal-c', textContent: [di ? 'D ' + di : '', no ? 'N ' + no : '', ou ? '+' + ou : ''].filter(Boolean).join(' · ') }) : null);
-        if (es.length) b.classList.add('esc');
+        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k), es = esc.filter(e => e.data === k);
+        const passado = k < HOJE, falta = es.filter(e => !e.relatorio).length;
+        // vermelho: já passou e falta relatório · azul: relatórios enviados · preto: ainda não executado
+        const cor = passado ? (falta ? 'st-pend' : (es.length || its.length ? 'st-ok' : '')) : (es.length ? (falta || !es.length ? 'st-fut' : 'st-ok') : (its.length ? 'st-ok' : ''));
+        const curto = e => { const p = e.nome.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + p[0] + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
+        const linhas = es.map(e => el('span', { className: 'cal-p' + (e.relatorio ? ' ok' : passado ? ' pend' : ''), title: e.oficial + ' · ' + e.funcao + ' · ' + (e.codigo === 'C1' ? 'Dia (07h às 19h)' : 'Noite (19h às 07h)') + (e.relatorio ? ' · relatório enviado' : passado ? ' · sem relatório' : '') },
+          el('b', { textContent: (e.relatorio ? '✓ ' : '') + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), ' ' + curto(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '')));
+        const extras = its.filter(r => !es.some(e => e.relatorio === r.id)).length;
+        const b = el('button', { type: 'button', className: 'cal-cell ' + cor + (k === HOJE ? ' today' : ''), onclick: () => showDay(k) },
+          el('span', { className: 'cal-n', textContent: String(d) }), ...linhas,
+          extras ? el('span', { className: 'cal-x', textContent: '+' + extras + ' relatório(s) fora da escala' }) : null);
         b.dataset.d = k; cells.push(b);
       }
       grid.replaceChildren(...cells);
@@ -323,7 +328,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216g';
+    const APP_V = '20261216h';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
