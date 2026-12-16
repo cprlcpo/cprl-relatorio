@@ -263,4 +263,28 @@
     showGate('login', saiu ? 'Você saiu.' : '');
   })();
 
+
+  /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
+  (function () {
+    const APP_V = '20261216c';
+    let shown = false;
+    async function check() {
+      if (shown || document.hidden) return;
+      try {
+        const r = await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' });
+        const v = r.ok ? (await r.text()).trim() : '';
+        if (v && v !== APP_V) {
+          shown = true;
+          const bar = document.createElement('div');
+          bar.setAttribute('role', 'alert');
+          bar.style.cssText = 'position:fixed;left:12px;right:12px;bottom:12px;z-index:9999;background:#1d2421;color:#fff;border-left:4px solid #b69b56;border-radius:10px;padding:14px 16px;display:flex;gap:12px;align-items:center;justify-content:space-between;flex-wrap:wrap;box-shadow:0 8px 24px #0005;font:14px system-ui,sans-serif';
+          const t = document.createElement('span'); t.textContent = 'Há uma versão nova do site. Clique em Atualizar antes de continuar (se estiver preenchendo um relatório, copie os textos antes).';
+          const b = document.createElement('button'); b.type = 'button'; b.textContent = 'Atualizar'; b.style.cssText = 'background:#b69b56;color:#1d2421;border:0;border-radius:8px;padding:10px 16px;font-weight:700;cursor:pointer';
+          b.onclick = () => location.reload();
+          bar.append(t, b); document.body.append(bar);
+        }
+      } catch {}
+    }
+    setInterval(check, 120000); document.addEventListener('visibilitychange', check); setTimeout(check, 5000);
+  })();
 })();
