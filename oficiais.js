@@ -59,10 +59,10 @@
   }
   function showBanner() {
     const who = officer ? officer.posto + ' ' + officer.nome : (adminSession && adminSession.email) || '';
-    const info = officer ? 'Matrícula ' + officer.matricula + '. Posto, nome e matrícula vêm do seu cadastro.' : 'Conectado como gestor. Para enviar relatórios, a conta precisa ter cadastro de oficial.';
+    const info = officer ? 'Matrícula ' + officer.matricula + '. Posto, nome e matrícula vêm do seu cadastro.' : 'Conectado como gestor. Para enviar um relatório novo, a conta precisa ter cadastro de oficial.';
     const kids = [el('div', {}, el('strong', { textContent: 'Conectado: ' + who }), el('span', { textContent: info }))];
     const btns = el('div', { className: 'acesso-btns' });
-    if (gestor) btns.append(el('button', { type: 'button', className: 'secondary', textContent: 'Painel do gestor', onclick: () => openAdmin() }));
+    if (gestor) btns.append(el('a', { className: 'btn-link', href: 'gestor.html', textContent: 'Painel do gestor' }));
     btns.append(el('button', { type: 'button', className: 'secondary', textContent: 'Sair', onclick: logout }));
     kids.push(btns); banner.replaceChildren(...kids); banner.classList.remove('hidden');
   }
@@ -114,8 +114,15 @@
     const cad = await rc.json().catch(() => null);
     if (rc.ok) { officer = cad; if (adminEditing && !gestor) { adminEditing = false; current = { id: '', version: 0, token: '', nonce: crypto.randomUUID() }; form.reset(); syncSuperior(); document.querySelector('h1').textContent = 'Relatório de serviço'; history.replaceState(null, '', location.pathname); } lockIdentity(cad); }
     else { officer = null; unlockIdentity(); if (!gestor) { setSession(null); throw new Error((cad && cad.code === 'P0001' && cad.message) || 'Não foi possível carregar seu cadastro.'); } }
+    const q = new URLSearchParams(location.search), editar = q.get('editar');
+    if (gestor && editar) {
+      showBanner(); setGate(false);
+      try { const rep = await call('adminReadReport', editar); adminEditing = true; restore(rep); info.textContent = 'Gestor: corrigindo o relatório de ' + (rep.data.fields.Oficial || '') + ' · versão ' + rep.version + '. Ao salvar, a versão anterior fica no histórico.'; }
+      catch (err) { info.textContent = 'Não foi possível abrir o relatório: ' + err.message; }
+      return;
+    }
+    if (gestor && !q.has('form')) { location.replace('gestor.html'); return; }
     showBanner(); setGate(false);
-    if (gestor && !officer) openAdmin();
   }
   async function logout() {
     const t = adminSession && adminSession.access_token;
@@ -231,7 +238,7 @@
   const menu = document.querySelector('.settings-menu');
   function buildMenu() {
     const items = [];
-    if (gestor) items.push(el('button', { type: 'button', textContent: 'Painel do gestor', onclick: () => { document.querySelector('.settings').open = false; openAdmin(); } }));
+    if (gestor) items.push(el('a', { href: 'gestor.html', textContent: 'Painel do gestor' }));
     items.push(el('button', { type: 'button', textContent: 'Sair', onclick: () => { document.querySelector('.settings').open = false; logout(); } }));
     menu.replaceChildren(...items);
   }
@@ -256,180 +263,4 @@
     showGate('login', saiu ? 'Você saiu.' : '');
   })();
 
-  /* ---------------- Painel do gestor: aba Oficiais ---------------- */
-  let wantedTab = '';
-  const baseOpenAdmin = openAdmin;
-  openAdmin = async function (tab) {
-    if (tab) wantedTab = tab;
-    const formFirst = wantedTab === 'oficiais';
-    await baseOpenAdmin();
-    const dlg = document.getElementById('admin-info'), bar = dlg.querySelector(':scope > .actions');
-    if (!bar || dlg.querySelector('.admin-tabs')) return;
-    [...bar.querySelectorAll('button')].forEach(b => { if (/Sair/.test(b.textContent)) b.remove(); });
-    const list = bar.nextElementSibling, panel = el('div', { className: 'hidden' });
-    const tRep = el('button', { type: 'button', textContent: 'Relatórios' }), tCal = el('button', { type: 'button', textContent: 'Calendário' }), tOf = el('button', { type: 'button', textContent: 'Oficiais' });
-    [tRep, tCal, tOf].forEach(b => b.setAttribute('role', 'tab'));
-    const tabs = el('div', { className: 'admin-tabs' }, tRep, tCal, tOf); tabs.setAttribute('role', 'tablist');
-    const calPanel = el('div', { className: 'hidden' });
-    bar.after(tabs); dlg.append(calPanel, panel); const hh = dlg.querySelector('h2'); if (hh) hh.textContent = 'Painel do gestor';
-    const show = which => {
-      const v = which === 'oficiais' || which === 'calendario' ? which : 'relatorios';
-      if (list) list.classList.toggle('hidden', v !== 'relatorios'); calPanel.classList.toggle('hidden', v !== 'calendario'); panel.classList.toggle('hidden', v !== 'oficiais');
-      tRep.setAttribute('aria-selected', String(v === 'relatorios')); tCal.setAttribute('aria-selected', String(v === 'calendario')); tOf.setAttribute('aria-selected', String(v === 'oficiais'));
-      if (v === 'oficiais' && !panel.dataset.loaded) { panel.dataset.loaded = '1'; officersPanel(panel, formFirst); }
-      if (v === 'calendario' && !calPanel.dataset.loaded) { calPanel.dataset.loaded = '1'; calendarPanel(calPanel, dlg); }
-    };
-    tRep.onclick = () => show('relatorios'); tCal.onclick = () => show('calendario'); tOf.onclick = () => show('oficiais');
-    show(wantedTab); wantedTab = '';
-  };
-
-  /* ---------------- Painel do gestor: Calendário de relatórios ---------------- */
-  function calendarPanel(root, dlg) {
-    const MESES = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
-    const pad = n => String(n).padStart(2, '0');
-    const iso = (y, m, d) => y + '-' + pad(m + 1) + '-' + pad(d);
-    const hoje = new Date(); let ano = hoje.getFullYear(), mes = hoje.getMonth(), sel = null, rows = [];
-    const title = el('strong', { className: 'cal-title' });
-    const prev = el('button', { type: 'button', className: 'secondary', textContent: '‹', ariaLabel: 'Mês anterior' });
-    const next = el('button', { type: 'button', className: 'secondary', textContent: '›', ariaLabel: 'Próximo mês' });
-    const today = el('button', { type: 'button', className: 'secondary', textContent: 'Hoje' });
-    const resumo = el('p', { className: 'hint', role: 'status' });
-    const grid = el('div', { className: 'cal-grid' });
-    const dayBox = el('div', { className: 'cal-day' });
-    root.append(el('div', { className: 'cal-head' }, prev, title, next, today), resumo, grid, dayBox);
-    const fmtHora = t => { const d = new Date(t); return pad(d.getDate()) + '/' + pad(d.getMonth() + 1) + ' às ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); };
-    const turnoCurto = t => /^Diurno/.test(t || '') ? 'Diurno' : /^Noturno/.test(t || '') ? 'Noturno' : (t || '');
-    function showDay(d) {
-      sel = d; [...grid.querySelectorAll('.cal-cell')].forEach(c => c.classList.toggle('sel', c.dataset.d === d));
-      const items = rows.filter(r => r.data === d);
-      const [y, m, dd] = d.split('-');
-      const head = el('h3', { textContent: dd + '/' + m + '/' + y + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') });
-      const list = items.map(r => {
-        const abrir = el('button', { type: 'button', className: 'secondary', textContent: 'Abrir relatório' });
-        abrir.onclick = async () => { abrir.disabled = true; try { const rep = await call('adminReadReport', r.id); adminEditing = true; restore(rep); dlg.close(); document.getElementById('ident').scrollIntoView(); } catch (e) { resumo.textContent = e.message; abrir.disabled = false; } };
-        return el('div', { className: 'cal-item' },
-          el('div', {}, el('strong', { textContent: turnoCurto(r.turno) + ' · ' + r.oficial }),
-            el('div', { className: 'hint', textContent: [r.funcao, r.unidade, 'Matrícula ' + r.matricula, r.superior ? 'Superior de Dia: ' + r.superior.trim() : '', 'Enviado em ' + fmtHora(r.enviado_em) + (r.versao > 1 ? ' · editado (v' + r.versao + ')' : '')].filter(Boolean).join(' · ') })),
-          abrir);
-      });
-      dayBox.replaceChildren(head, ...(list.length ? list : [el('p', { className: 'hint', textContent: 'Nenhum oficial enviou relatório com esta data de serviço.' })]));
-    }
-    function render() {
-      title.textContent = MESES[mes] + ' ' + ano;
-      const first = new Date(ano, mes, 1).getDay(), dias = new Date(ano, mes + 1, 0).getDate();
-      const cells = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'].map(w => el('div', { className: 'cal-wd', textContent: w }));
-      for (let i = 0; i < first; i++) cells.push(el('div', { className: 'cal-empty' }));
-      for (let d = 1; d <= dias; d++) {
-        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k);
-        const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length;
-        const b = el('button', { type: 'button', className: 'cal-cell' + (its.length ? ' has' : '') + (k === iso(hoje.getFullYear(), hoje.getMonth(), hoje.getDate()) ? ' today' : ''), onclick: () => showDay(k) },
-          el('span', { className: 'cal-n', textContent: String(d) }), its.length ? el('span', { className: 'cal-c', textContent: (di ? 'D ' + di : '') + (di && no ? ' · ' : '') + (no ? 'N ' + no : '') }) : null);
-        b.dataset.d = k; b.setAttribute('aria-label', d + ' de ' + MESES[mes] + ': ' + its.length + ' relatório(s)');
-        cells.push(b);
-      }
-      grid.replaceChildren(...cells);
-      const ofs = new Set(rows.map(r => r.matricula)).size;
-      resumo.textContent = rows.length ? rows.length + ' relatório(s) em ' + MESES[mes].toLowerCase() + ' · ' + ofs + ' oficial(is) · D = diurno, N = noturno. Toque no dia para ver quem enviou.' : 'Nenhum relatório em ' + MESES[mes].toLowerCase() + '.';
-      const keep = sel && sel.startsWith(ano + '-' + pad(mes + 1)) ? sel : (ano === hoje.getFullYear() && mes === hoje.getMonth() ? iso(ano, mes, hoje.getDate()) : null);
-      if (keep) showDay(keep); else dayBox.replaceChildren();
-    }
-    async function load() {
-      resumo.textContent = 'Carregando…'; grid.replaceChildren();
-      try { rows = await rpc('admin_calendario', { p_inicio: iso(ano, mes, 1), p_fim: iso(ano, mes, new Date(ano, mes + 1, 0).getDate()) }, true); render(); }
-      catch (e) { resumo.textContent = e.message; }
-    }
-    prev.onclick = () => { mes--; if (mes < 0) { mes = 11; ano--; } load(); };
-    next.onclick = () => { mes++; if (mes > 11) { mes = 0; ano++; } load(); };
-    today.onclick = () => { ano = hoje.getFullYear(); mes = hoje.getMonth(); sel = null; load(); };
-    load();
-  }
-
-  function officersPanel(root, openFormNow) {
-    let rows = [];
-    const status = el('p', { className: 'hint', role: 'status' });
-    const addBtn = el('button', { type: 'button', textContent: '+ Cadastrar oficial' });
-    const search = el('input', { type: 'search', placeholder: 'Buscar por nome ou matrícula', ariaLabel: 'Buscar oficial' });
-    const count = el('strong');
-    const head = el('div', { className: 'of-head' }, count, addBtn);
-    const list = el('div', { className: 'of-list' });
-
-    // Formulário de cadastro / edição
-    const fPosto = el('select', { id: 'of-posto', required: true }); fPosto.add(new Option('Selecione', '')); POSTOS.forEach(p => fPosto.add(new Option(p, p)));
-    const fNome = el('input', { id: 'of-nome', required: true, maxLength: 120, autocomplete: 'off' });
-    const fMat = el('input', { id: 'of-mat', required: true, inputMode: 'numeric', maxLength: 16, autocomplete: 'off', placeholder: 'Até ' + MAT_MAX + ' dígitos' });
-    const fTel = el('input', { id: 'of-tel', type: 'tel', required: true, inputMode: 'numeric', maxLength: 24, placeholder: 'DDD + número, ex.: 71999998888' });
-    const fMail = el('input', { id: 'of-mail', type: 'email', required: true, maxLength: 160, placeholder: 'nome@exemplo.com' });
-    [[fMat, MAT_MAX], [fTel, 11]].forEach(([i, max]) => i.addEventListener('input', () => { i.value = digits(i.value).slice(0, max); }));
-    const fSenha = el('input', { id: 'of-senha', type: 'password', maxLength: 72, autocomplete: 'new-password' });
-    const fVer = el('input', { type: 'checkbox', id: 'of-ver' }); fVer.onchange = () => { fSenha.type = fVer.checked ? 'text' : 'password'; };
-    const senhaLabel = el('label', { htmlFor: 'of-senha' });
-    const senhaCell = el('div', {}, senhaLabel, fSenha, el('label', { className: 'of-ver', htmlFor: 'of-ver' }, fVer, ' Mostrar senha'));
-    const fPapel = el('select', { id: 'of-papel' }); fPapel.add(new Option('Coordenador — envia relatórios', 'coordenador')); fPapel.add(new Option('Gestor — também acessa o painel', 'gestor'));
-    const cell = (label, input, wide) => el('div', { className: wide ? 'wide' : '' }, el('label', { htmlFor: input.id, textContent: label }), input);
-    const fStatus = el('p', { className: 'hint wide', role: 'status' });
-    const save = el('button', { type: 'submit', textContent: 'Salvar' });
-    const cancel = el('button', { type: 'button', className: 'secondary', textContent: 'Cancelar' });
-    const fTitle = el('h3', { className: 'wide' });
-    const fForm = el('form', { className: 'grid of-form hidden', noValidate: true },
-      fTitle, cell('Nome completo *', fNome, true), cell('Posto *', fPosto), cell('Matrícula *', fMat),
-      cell('E-mail *', fMail), cell('Telefone (WhatsApp) *', fTel), senhaCell, cell('Papel', fPapel),
-      el('p', { className: 'hint wide', textContent: 'O oficial entra no site com este e-mail e esta senha. Gestor também acessa este painel.' }), fStatus, el('div', { className: 'actions wide' }, cancel, save));
-    let editing = null;
-    const openForm = o => {
-      editing = o || null; fTitle.textContent = o ? 'Editar oficial' : 'Cadastrar oficial'; fStatus.textContent = '';
-      fPosto.value = o ? o.posto : ''; fNome.value = o ? o.nome : ''; fMat.value = o ? o.matricula : ''; fTel.value = o ? (o.telefone || '') : ''; fMail.value = o ? (o.email || '') : ''; fPapel.value = o ? (o.papel || 'coordenador') : 'coordenador';
-      fSenha.value = ''; fVer.checked = false; fSenha.type = 'password'; fSenha.required = !o || !o.tem_login;
-      senhaLabel.textContent = !o ? 'Senha de acesso * (mín. 8 caracteres)' : o.tem_login ? 'Nova senha (deixe em branco para manter)' : 'Senha de acesso * (criar login)';
-      [fPosto, fNome, fMat, fTel, fMail, fSenha].forEach(i => mark(i, false));
-      fForm.classList.remove('hidden'); addBtn.classList.add('hidden'); fNome.focus(); fForm.scrollIntoView({ block: 'nearest' });
-    };
-    const closeForm = () => { fForm.classList.add('hidden'); addBtn.classList.remove('hidden'); editing = null; };
-    addBtn.onclick = () => openForm(); cancel.onclick = closeForm;
-    fForm.onsubmit = async e => {
-      e.preventDefault();
-      const bad = [[fPosto, !fPosto.value], [fMat, !/^\d{1,8}$/.test(fMat.value)], [fNome, fNome.value.trim().length < 3], [fTel, !/^\d{10,11}$/.test(fTel.value)], [fMail, !fMail.value || !fMail.checkValidity()], [fSenha, (fSenha.required && !fSenha.value) || (fSenha.value && fSenha.value.length < 8)]];
-      bad.forEach(([i, b]) => { mark(i, !!b); if (b && i.value) i.parentElement.querySelector('.error-msg').textContent = i === fTel ? 'Use DDD + número (10 ou 11 dígitos).' : i === fSenha ? 'A senha deve ter pelo menos 8 caracteres.' : i === fNome ? 'Informe o nome completo.' : 'Confira o valor informado.'; });
-      const first = bad.find(([, b]) => b); if (first) { first[0].focus(); return; }
-      save.disabled = true; save.textContent = 'Salvando…';
-      try {
-        const o = await saveOfficer({ id: editing ? editing.id : null, posto: fPosto.value, nome: fNome.value, matricula: fMat.value, telefone: fTel.value, email: fMail.value, papel: fPapel.value, senha: fSenha.value });
-        const isNew = !editing; fSenha.value = ''; closeForm(); await load();
-        status.textContent = o.aviso ? o.aviso : isNew ? 'Oficial cadastrado com login (' + o.email + '). Ele já pode entrar com o e-mail e a senha definidos.' : 'Cadastro atualizado.';
-      } catch (err) { fStatus.textContent = err.message; }
-      finally { save.disabled = false; save.textContent = 'Salvar'; }
-    };
-
-    function card(o) {
-      const pill = el('span', { className: 'of-pill' + (o.ativo ? '' : ' off'), textContent: o.ativo ? 'Ativo' : 'Desativado' });
-      const info = [ 'Matrícula ' + o.matricula, o.telefone ? fmtTel(o.telefone) : '', o.email || '', o.papel === 'gestor' ? 'Gestor' : '', o.tem_login ? 'Com login' : 'Sem login', (o.relatorios || 0) + ' relatório(s) enviado(s)' ].filter(Boolean).join(' · ');
-      const actions = el('div', { className: 'of-actions' });
-      if (o.ativo && o.telefone) {
-        let tel = digits(o.telefone); if (!(tel.startsWith('55') && tel.length >= 12)) tel = '55' + tel;
-        const msg = 'Olá, ' + o.posto + ' ' + o.nome + '. Acesse o Relatório de Serviço do CPR-L:\n' + SITE + '\n\nEntre com o seu e-mail (' + o.email + ') e a sua senha. Se não lembrar a senha, use "Esqueci minha senha".';
-        actions.append(el('a', { className: 'btn-link', href: 'https://wa.me/' + tel + '?text=' + encodeURIComponent(msg), target: '_blank', rel: 'noopener', textContent: 'Enviar acesso no WhatsApp' }));
-      }
-      actions.append(el('button', { type: 'button', className: 'secondary', textContent: 'Editar', onclick: () => openForm(o) }));
-      const confirmBtn = (label, ask, run) => { const b = el('button', { type: 'button', className: 'secondary', textContent: label }); b.onclick = async () => { if (!b.dataset.ask) { b.dataset.ask = '1'; b.textContent = ask; setTimeout(() => { if (b.isConnected) { delete b.dataset.ask; b.textContent = label; } }, 5000); return; } b.disabled = true; try { await run(); } catch (err) { status.textContent = err.message; b.disabled = false; } }; return b; };
-      actions.append(o.ativo
-        ? confirmBtn('Desativar', 'Confirmar desativação', async () => { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: false }, true); await load(); status.textContent = o.posto + ' ' + o.nome + ' desativado. Ele não consegue mais entrar nem enviar relatórios.'; })
-        : el('button', { type: 'button', className: 'secondary', textContent: 'Reativar', onclick: async () => { try { await rpc('admin_status_oficial', { p_id: o.id, p_ativo: true }, true); await load(); status.textContent = 'Oficial reativado.'; } catch (err) { status.textContent = err.message; } } }));
-      return el('div', { className: 'of-card' + (o.ativo ? '' : ' inactive') },
-        el('div', { className: 'of-top' }, el('strong', { textContent: o.posto + ' ' + o.nome }), pill),
-        el('div', { className: 'hint', textContent: info }), actions);
-    }
-    function render() {
-      const q = search.value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
-      const shown = rows.filter(o => !q || (o.nome + ' ' + o.matricula + ' ' + o.posto).normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().includes(q));
-      const active = rows.filter(o => o.ativo).length;
-      count.textContent = rows.length ? active + ' oficial(is) ativo(s) · ' + rows.length + ' cadastrado(s)' : 'Nenhum oficial cadastrado';
-      list.replaceChildren(...shown.map(card));
-      if (rows.length && !shown.length) list.append(el('p', { className: 'hint', textContent: 'Nenhum oficial encontrado para a busca.' }));
-    }
-    async function load() { rows = await rpc('admin_listar_oficiais', {}, true); render(); }
-    search.addEventListener('input', render);
-    root.append(el('p', { className: 'sub', textContent: 'Oficiais cadastrados pelo próprio site (Cadastre-se) ou aqui pelo gestor. Edite, desative ou envie o acesso pelo WhatsApp.' }), head, fForm, search, status, list);
-    list.textContent = 'Carregando oficiais…';
-    load().catch(e => { list.replaceChildren(); status.textContent = e.message; });
-    if (openFormNow) openForm();
-  }
 })();
