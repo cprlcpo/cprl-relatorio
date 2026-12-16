@@ -306,7 +306,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216e';
+    const APP_V = '20261216f';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;

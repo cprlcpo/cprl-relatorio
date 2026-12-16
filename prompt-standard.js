@@ -17,13 +17,13 @@ function extractServiceText(text,unitNames){
  const posts=['Cel PM','Ten Cel PM','Maj PM','Cap PM','Ten PM'],grades=['Subten PM','1º Sgt PM','Cb PM','Sd PM'];
  capture('Posto do oficial',['Posto do oficial','Posto do coordenador'],v=>match(v,posts.concat(['Asp Of PM'])));
  capture('Oficial',['Oficial','Nome completo do oficial','Nome do coordenador']);
- capture('Matrícula',['Matrícula','Matrícula do oficial','Matrícula do coordenador'],v=>/^\d{1,15}$/.test(v)?v:'');
+ capture('Matrícula',['Matrícula','Matrícula do oficial','Matrícula do coordenador'],v=>/^\d{1,8}$/.test(v)?v:'');
  capture('VTR — Prefixo',['VTR — Prefixo','Prefixo da VTR','Prefixo da viatura','VTR']);
  for(const role of ['Motorista','Patrulheiro']){
-  capture(role+' — '+(role==='Motorista'?'Graduação':'Posto/graduação'),[role+' — '+(role==='Motorista'?'Graduação':'Posto/graduação'),(role==='Motorista'?'Graduação':'Posto/graduação')+' do '+role.toLowerCase()],v=>match(v,role==='Motorista'?grades:posts.concat(grades,['Asp Of PM'])));
-  capture(role+' — Nome',[role+' — Nome','Nome do '+role.toLowerCase()]);capture(role+' — Matrícula',[role+' — Matrícula','Matrícula do '+role.toLowerCase()],v=>/^\d{1,15}$/.test(v)?v:'');
+  capture(role+' — '+(role==='Motorista'?'Graduação':'Posto/graduação'),[role+' — '+(role==='Motorista'?'Graduação':'Posto/graduação'),(role==='Motorista'?'Graduação':'Posto/graduação')+' do '+role.toLowerCase()],v=>match(v,grades));
+  capture(role+' — Nome',[role+' — Nome','Nome do '+role.toLowerCase()]);capture(role+' — Matrícula',[role+' — Matrícula','Matrícula do '+role.toLowerCase()],v=>/^\d{1,8}$/.test(v)?v:'');
  }
- for(const k of ['Superior de Dia — Posto','Superior de Dia — Nome','Superior de Dia — Matrícula','Superior de Dia — Motorista — Graduação','Superior de Dia — Motorista — Nome','Superior de Dia — Motorista — Matrícula','Superior de Dia — Patrulheiro — Posto/graduação','Superior de Dia — Patrulheiro — Nome','Superior de Dia — Patrulheiro — Matrícula'])capture(k,[k],v=>k.endsWith('Matrícula')?(/^\d{1,15}$/.test(v)?v:''):k.endsWith('Graduação')?match(v,grades):k.endsWith('Posto')?match(v,posts):k.endsWith('Posto/graduação')?match(v,posts.concat(grades,['Asp Of PM'])):v);
+ for(const k of ['Superior de Dia — Posto','Superior de Dia — Nome','Superior de Dia — Matrícula','Superior de Dia — Motorista — Graduação','Superior de Dia — Motorista — Nome','Superior de Dia — Motorista — Matrícula','Superior de Dia — Patrulheiro — Posto/graduação','Superior de Dia — Patrulheiro — Nome','Superior de Dia — Patrulheiro — Matrícula'])capture(k,[k],v=>k.endsWith('Matrícula')?(/^\d{1,8}$/.test(v)?v:''):k.endsWith('Graduação')?match(v,grades):k.endsWith('Posto')?match(v,posts):k.endsWith('Posto/graduação')?match(v,grades):v);
  for(const k of ['Conforme a escala','Há patrulheiro','Há pendências','Há Superior de Dia','Superior de Dia — Há patrulheiro'])capture(k,[k],v=>match(v,['Sim','Não']));
  for(const k of ['Ajuste da escala','Pendência','Setor acionado'])capture(k,[k]);
  const categories=[['Alterações administrativas',['Tipo de alteração','Horário','Local / unidade','Militar envolvido — posto/graduação e nome','Descrição objetiva','Providência adotada']],['Comunicação e/ou informação',['Assunto','Local / unidade relacionada','Informação objetiva','Ação realizada']],['Pontos positivos',['Prática ou atuação observada','Unidade / equipe envolvida','Benefício para o serviço','Como repetir ou manter a prática']],['Dificuldades e sugestões',['Dificuldade encontrada','Efeito sobre o serviço','Solução tentada','Sugestão de melhoria']]];
@@ -37,10 +37,10 @@ const tools=document.createElement('div');tools.className='sync-tools';info.befo
 // An initial connection failure must not prevent loading the intended report after retry.
 let restoredId='';const originalRestore=restore;restore=function(report){originalRestore(report);restoredId=report.id;source.value=report.data.fields['Texto original do extrato']||'';};async function resumeLoad(){if(current.id&&restoredId!==current.id){try{current.token=new URLSearchParams(location.hash.replace(/^#/,'' )).get('chave')||'';restore(await call('readReport',current.id,current.token));restoredId=current.id;}catch(e){ready=false;info.textContent=e.message;}}}
 setInterval(async()=>{if(!document.hidden&&await refreshConfiguration())await resumeLoad();},60000);
-form.querySelectorAll('input[pattern="[0-9]+"]' ).forEach(el=>el.maxLength=15);
+form.querySelectorAll('input[pattern="[0-9]+"]' ).forEach(el=>el.maxLength=8);
 form.querySelectorAll('input:not([type=radio]):not([type=date]):not([type=hidden]),textarea').forEach(el=>el.maxLength=4000);
-form.querySelectorAll('input[pattern="[0-9]+"]' ).forEach(el=>el.maxLength=15);
-function wireFields(){form.querySelectorAll('input,select,textarea').forEach((el,i)=>{if(!el.id)el.id='report-input-'+i;const label=el.parentElement.querySelector(':scope > label');if(label&&!label.contains(el))label.htmlFor=el.id;if(el.tagName==='TEXTAREA'||el.type==='text')el.maxLength=el.pattern==='[0-9]+'?15:4000;});}wireFields();new MutationObserver(wireFields).observe(document.getElementById('blocks'),{childList:true,subtree:true});
+form.querySelectorAll('input[pattern="[0-9]+"]' ).forEach(el=>el.maxLength=8);
+function wireFields(){form.querySelectorAll('input,select,textarea').forEach((el,i)=>{if(!el.id)el.id='report-input-'+i;const label=el.parentElement.querySelector(':scope > label');if(label&&!label.contains(el))label.htmlFor=el.id;if(el.tagName==='TEXTAREA'||el.type==='text')el.maxLength=el.pattern==='[0-9]+'?(String(el.name).startsWith('Produtividade')?5:8):4000;});}wireFields();new MutationObserver(wireFields).observe(document.getElementById('blocks'),{childList:true,subtree:true});
 const source=document.getElementById('source-text');let extractionText='';const reviewed=new Set();form.addEventListener('change',e=>{if(e.isTrusted&&e.target.name)reviewed.add(e.target.name);});
 document.getElementById('next-required').onclick=()=>{const el=[...form.querySelectorAll('[required]')].find(x=>!x.disabled&&!x.checkValidity());if(el){mark(el,true);el.focus();el.scrollIntoView({behavior:'smooth',block:'center'});}else document.getElementById('extraction-results').textContent='Campos obrigatórios preenchidos. Revise o relatório antes de enviar.';};
 document.getElementById('extract-text').onclick=()=>{

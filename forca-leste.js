@@ -55,6 +55,8 @@
     const ha = form.elements['Há Superior de Dia'];
     if (on && ha) { ha.value = 'Não'; syncSuperior(); }
     if (haBox) haBox.classList.toggle('hidden', on); if (haLabel) haLabel.classList.toggle('hidden', on);
+    const pend = document.getElementById('pendencias');
+    if (pend) { pend.classList.toggle('hidden', on); if (on) { const nao = pend.querySelector('input[name="Há pendências"][value="Não"]'); if (nao && !nao.checked) { nao.checked = true; nao.dispatchEvent(new Event('change', { bubbles: true })); } } }
     renumber();
     form.dispatchEvent(new Event('input', { bubbles: true }));
   }
@@ -72,6 +74,8 @@
     const i = lines.findIndex(l => /ALTERAÇÕES ADMINISTRATIVAS/.test(l));
     const block = ['', '📊 *PRODUTIVIDADE*', ...PROD.map(([k, label]) => '*' + label + ':* ' + (form.elements['Produtividade — ' + k].value || '0'))];
     lines.splice(i < 0 ? lines.length : i - 1, 0, ...block);
+    const p = lines.findIndex(l => /PENDÊNCIAS AO ENCERRAR O TURNO/.test(l));
+    if (p > 0) lines.splice(p - 1);
     return lines.join('\n');
   };
   apply();

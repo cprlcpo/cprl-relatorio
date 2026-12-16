@@ -89,8 +89,10 @@
       if(!rows.length)field('Registro','Sem registro.');
       rows.forEach((row,i)=>{ensure(60);draw('Registro '+(i+1),margin,y,10,bold,coffee);y-=21;Object.entries(row).forEach(([k,v])=>field(k,v));});
     }
+    if(f['Função']!=='Operação Força Leste'){
     section('Pendências ao encerrar o turno');
     if(f['Há pendências']==='Sim'){field('Pendência',f['Pendência']);field('Setor ou unidade acionada',f['Setor acionado']);}else field('Situação','Sem pendências.');
+    }
     pages.forEach((p,i)=>{page=p;page.drawLine({start:{x:margin,y:42},end:{x:width-margin,y:42},thickness:.5,color:khaki});draw('CPR-L | Relatório de serviço',margin,28,8,regular,khaki);const label='Página '+(i+1)+' de '+pages.length;draw(label,width-margin-regular.widthOfTextAtSize(label,8),28,8,regular,khaki);});
     doc.setTitle('CPR-L | Relatório de serviço | '+f['Data do serviço']);doc.setAuthor('Comando de Policiamento da Região Leste');doc.setSubject('Relatório de serviço - protocolo '+report.id);
     return doc.save();
