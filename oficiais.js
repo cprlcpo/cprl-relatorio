@@ -72,6 +72,7 @@
   // Envio do relatório: sempre com o login do oficial.
   const baseCall = call;
   call = async function (action, ...args) {
+    if (action === 'adminSaveReport' && !gestor) throw new Error('Este relatório foi aberto pelo painel do gestor. Saia e entre novamente para enviar um relatório novo');
     if (action !== 'saveReport') return baseCall(action, ...args);
     if (!configured()) throw new Error('Integração com o Supabase não configurada (config.js).');
     const t = await adminToken();
@@ -111,7 +112,7 @@
       fetch(SB_URL + '/rest/v1/rpc/meu_cadastro', { method: 'POST', headers: h, body: '{}' })]);
     gestor = ra.ok && (await ra.json().catch(() => false)) === true;
     const cad = await rc.json().catch(() => null);
-    if (rc.ok) { officer = cad; lockIdentity(cad); }
+    if (rc.ok) { officer = cad; if (adminEditing && !gestor) { adminEditing = false; current = { id: '', version: 0, token: '', nonce: crypto.randomUUID() }; form.reset(); syncSuperior(); document.querySelector('h1').textContent = 'Relatório de serviço'; history.replaceState(null, '', location.pathname); } lockIdentity(cad); }
     else { officer = null; unlockIdentity(); if (!gestor) { setSession(null); throw new Error((cad && cad.code === 'P0001' && cad.message) || 'Não foi possível carregar seu cadastro.'); } }
     showBanner(); setGate(false);
     if (gestor && !officer) openAdmin();
@@ -119,10 +120,9 @@
   async function logout() {
     const t = adminSession && adminSession.access_token;
     if (t) fetch(SB_URL + '/auth/v1/logout', { method: 'POST', headers: { apikey: SB_KEY, Authorization: 'Bearer ' + t } }).catch(() => {});
-    setSession(null); officer = null; gestor = false; unlockIdentity();
-    ['Posto do oficial', 'Oficial', 'Matrícula'].forEach(n => { form.elements[n].value = ''; });
-    banner.classList.add('hidden'); const dlg = document.getElementById('admin-info'); if (dlg.open) dlg.close();
-    showGate('login', 'Você saiu.');
+    setSession(null); officer = null; gestor = false; adminEditing = false;
+    try { sessionStorage.setItem('cprl-saiu', '1'); } catch {}
+    location.replace(location.pathname); // recarrega sem relatório aberto nem dados do gestor
   }
 
   function showGate(view, msg) {
@@ -252,7 +252,8 @@
       return;
     }
     if (await adminToken()) { try { await afterLogin(adminSession); return; } catch {} }
-    showGate('login');
+    let saiu = false; try { saiu = sessionStorage.getItem('cprl-saiu') === '1'; sessionStorage.removeItem('cprl-saiu'); } catch {}
+    showGate('login', saiu ? 'Você saiu.' : '');
   })();
 
   /* ---------------- Painel do gestor: aba Oficiais ---------------- */
