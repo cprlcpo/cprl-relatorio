@@ -178,7 +178,7 @@
 
   /* ---------- calendário ---------- */
   function calendarPanel(root) {
-    let ano = hojeD.getFullYear(), mes = hojeD.getMonth(), sel = null, rows = [];
+    let ano = hojeD.getFullYear(), mes = hojeD.getMonth(), sel = null, rows = [], esc = [];
     const title = el('strong', { className: 'cal-title' });
     const prev = el('button', { type: 'button', className: 'btn outline', textContent: '‹', ariaLabel: 'Mês anterior' });
     const next = el('button', { type: 'button', className: 'btn outline', textContent: '›', ariaLabel: 'Próximo mês' });
@@ -187,8 +187,16 @@
     root.append(el('div', { className: 'cal-head' }, prev, title, next, today), resumo, grid, dayBox);
     function showDay(d) {
       sel = d; [...grid.querySelectorAll('.cal-cell')].forEach(c => c.classList.toggle('sel', c.dataset.d === d));
-      const items = rows.filter(r => r.data === d);
-      dayBox.replaceChildren(el('h3', { textContent: br(d) + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') }),
+      const items = rows.filter(r => r.data === d), escDia = esc.filter(e => e.data === d);
+      const escBox = escDia.length ? el('div', { className: 'esc-box' }, el('p', { className: 'paneltitle', style: 'margin:0 0 8px', textContent: 'Escala do dia · ' + escDia[0].funcao }),
+        ...escDia.map(e => {
+          const st = e.relatorio ? ['ok', 'Relatório enviado'] : d < HOJE ? ['warn', 'Sem relatório'] : ['', d === HOJE ? 'De serviço hoje' : 'Previsto'];
+          return el('div', { className: 'esc-item' },
+            el('div', {}, el('b', { textContent: (e.codigo === 'C1' ? 'C1 · 07h às 19h' : e.codigo === 'C2' ? 'C2 · 19h às 07h' : e.codigo) + ' — ' + e.oficial }),
+              el('div', { className: 'muted', style: 'font-size:12px;margin-top:2px', textContent: [e.opm, 'Matrícula ' + e.matricula, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
+            el('span', { className: 'pill ' + st[0], textContent: st[1] }));
+        })) : null;
+      dayBox.replaceChildren(...(escBox ? [escBox] : []), el('h3', { textContent: br(d) + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') }),
         ...(items.length ? items.map(r => el('div', { className: 'cal-item' },
           el('div', {}, el('b', { textContent: turnoCurto(r.turno) + ' · ' + r.oficial }), el('div', { className: 'muted', style: 'font-size:12px;margin-top:3px', textContent: [r.funcao, r.unidade, 'Matrícula ' + r.matricula, r.superior ? 'Superior de Dia: ' + r.superior.trim() : '', 'Enviado em ' + hora(r.enviado_em) + (r.versao > 1 ? ' · editado (v' + r.versao + ')' : '')].filter(Boolean).join(' · ') })),
           acts(r))) : [el('p', { className: 'muted', textContent: 'Nenhum oficial enviou relatório com esta data de serviço.' })]));
@@ -199,18 +207,27 @@
       const cells = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(w => el('div', { className: 'cal-wd', textContent: w }));
       for (let i = 0; i < first; i++) cells.push(el('div'));
       for (let d = 1; d <= dias; d++) {
-        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k);
+        const k = iso(ano, mes, d), its = rows.filter(r => r.data === k), es = esc.filter(e => e.data === k), falta = es.filter(e => !e.relatorio && k < HOJE).length;
         const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length, ou = its.length - di - no;
         const b = el('button', { type: 'button', className: 'cal-cell' + (its.length ? ' has' : '') + (k === HOJE ? ' today' : ''), onclick: () => showDay(k) },
-          el('span', { className: 'cal-n', textContent: String(d) }), its.length ? el('span', { className: 'cal-c', textContent: [di ? 'D ' + di : '', no ? 'N ' + no : '', ou ? '+' + ou : ''].filter(Boolean).join(' · ') }) : null);
+          el('span', { className: 'cal-n', textContent: String(d) }),
+          es.length ? el('span', { className: 'cal-e' + (falta ? ' falta' : ''), textContent: 'Escala ' + es.length + (falta ? ' · ' + falta + ' sem rel.' : '') }) : null,
+          its.length ? el('span', { className: 'cal-c', textContent: [di ? 'D ' + di : '', no ? 'N ' + no : '', ou ? '+' + ou : ''].filter(Boolean).join(' · ') }) : null);
+        if (es.length) b.classList.add('esc');
         b.dataset.d = k; cells.push(b);
       }
       grid.replaceChildren(...cells);
-      resumo.textContent = rows.length ? rows.length + ' relatório(s) em ' + MESES[mes].toLowerCase() + ' · ' + new Set(rows.map(r => r.matricula)).size + ' oficial(is). Clique no dia para ver quem enviou.' : 'Nenhum relatório em ' + MESES[mes].toLowerCase() + '.';
+      const escPass = esc.filter(e => e.data < HOJE), semRel = escPass.filter(e => !e.relatorio).length;
+      resumo.textContent = (rows.length ? rows.length + ' relatório(s) em ' + MESES[mes].toLowerCase() + ' · ' + new Set(rows.map(r => r.matricula)).size + ' oficial(is).' : 'Nenhum relatório em ' + MESES[mes].toLowerCase() + '.')
+        + (esc.length ? ' Escala: ' + esc.length + ' serviço(s) no mês' + (escPass.length ? ', ' + (escPass.length - semRel) + ' de ' + escPass.length + ' já realizados com relatório' : '') + '.' : ' Sem escala cadastrada para este mês.') + ' Clique no dia para ver os detalhes.';
       const keep = sel && sel.startsWith(ano + '-' + pad(mes + 1)) ? sel : (ano === hojeD.getFullYear() && mes === hojeD.getMonth() ? HOJE : null);
       if (keep) showDay(keep); else dayBox.replaceChildren();
     }
-    async function load() { resumo.textContent = 'Carregando…'; try { rows = await rpc('admin_calendario', { p_inicio: iso(ano, mes, 1), p_fim: iso(ano, mes, new Date(ano, mes + 1, 0).getDate()) }); render(); } catch (e) { resumo.textContent = e.message; } }
+    async function load() {
+      resumo.textContent = 'Carregando…';
+      const per = { p_inicio: iso(ano, mes, 1), p_fim: iso(ano, mes, new Date(ano, mes + 1, 0).getDate()) };
+      try { [rows, esc] = await Promise.all([rpc('admin_calendario', per), rpc('admin_escala', per).catch(() => [])]); render(); } catch (e) { resumo.textContent = e.message; }
+    }
     prev.onclick = () => { mes--; if (mes < 0) { mes = 11; ano--; } load(); };
     next.onclick = () => { mes++; if (mes > 11) { mes = 0; ano++; } load(); };
     today.onclick = () => { ano = hojeD.getFullYear(); mes = hojeD.getMonth(); sel = null; load(); };
@@ -306,7 +323,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216f';
+    const APP_V = '20261216g';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
