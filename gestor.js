@@ -179,64 +179,105 @@
 
   /* ---------- calendário ---------- */
   function calendarPanel(root) {
+    // Layout no estilo do painel "dz" (modelo Micareta 2026 · CPR-Leste): faixa de meses, indicadores, painéis.
     let ano = hojeD.getFullYear(), mes = hojeD.getMonth(), sel = null, rows = [], esc = [];
-    const title = el('strong', { className: 'cal-title' });
-    const prev = el('button', { type: 'button', className: 'btn outline', textContent: '‹', ariaLabel: 'Mês anterior' });
-    const next = el('button', { type: 'button', className: 'btn outline', textContent: '›', ariaLabel: 'Próximo mês' });
-    const today = el('button', { type: 'button', className: 'btn outline', textContent: 'Hoje' });
-    const resumo = el('p', { className: 'muted', role: 'status' }), grid = el('div', { className: 'cal-grid' }), dayBox = el('div', { className: 'cal-day' });
-    const legenda = el('div', { className: 'cal-leg' }, el('span', {}, el('i', { className: 'st-pend' }), 'Relatório pendente'), el('span', {}, el('i', { className: 'st-ok' }), 'Relatório enviado'), el('span', {}, el('i', { className: 'st-fut' }), 'Ainda não executado'), el('span', { textContent: '✓ = enviou o relatório · (Adj) = Adjunto ao Superior de Dia · demais = Coordenador Regional' }));
-    root.append(el('div', { className: 'cal-head' }, prev, title, next, today), legenda, resumo, grid, dayBox);
+    const MES3 = ['JAN', 'FEV', 'MAR', 'ABR', 'MAI', 'JUN', 'JUL', 'AGO', 'SET', 'OUT', 'NOV', 'DEZ'];
+    const ctrl = (t, title) => el('button', { type: 'button', className: 'dz-ctrl', textContent: t, title, ariaLabel: title });
+    const prev = ctrl('‹', 'Mês anterior'), next = ctrl('›', 'Próximo mês'), btnHoje = el('button', { type: 'button', className: 'dz-day dz-hoje', textContent: 'HOJE' });
+    const btnFull = ctrl('⛶', 'Tela cheia (modo TV)'), btnAtu = ctrl('↻', 'Atualizar agora');
+    const chips = el('span', { className: 'dz-dates' }), conta = el('span', { className: 'dz-count' });
+    const headline = el('div', { className: 'dz-headline' }), src = el('div', { className: 'dz-src' });
+    const kpi = (cls, label) => { const v = el('div', { className: 'dz-kval', textContent: '—' }), n = el('div', { className: 'dz-knote' }); return { box: el('div', { className: 'dz-kpi ' + cls }, el('div', { className: 'dz-klabel', textContent: label }), v, n), v, n }; };
+    const kEsc = kpi('', 'Serviços na escala'), kOk = kpi('blue', 'Relatórios enviados'), kPen = kpi('red', 'Relatórios pendentes'), kFut = kpi('amber', 'Ainda não executados');
+    const panel = (title, sub, tag, body, cls) => el('section', { className: 'dz-panel ' + (cls || '') },
+      el('div', { className: 'dz-phead' }, el('div', {}, el('div', { className: 'dz-ptitle', textContent: title }), sub ? el('div', { className: 'dz-psub', textContent: sub }) : null), tag ? el('span', { className: 'dz-tag', textContent: tag }) : null),
+      el('div', { className: 'dz-pbody' }, body));
+    const grid = el('div', { className: 'cal-grid' });
+    const legenda = el('div', { className: 'cal-leg' }, el('span', {}, el('i', { className: 'st-pend' }), 'Relatório pendente'), el('span', {}, el('i', { className: 'st-ok' }), 'Relatório enviado'), el('span', {}, el('i', { className: 'st-fut' }), 'Ainda não executado'), el('span', { textContent: '✓ enviou · (Adj) Adjunto ao Superior de Dia · demais: Coordenador Regional' }));
+    const pendList = el('div', { className: 'dz-ranks' }), proxList = el('div', { className: 'dz-ranks' });
+    const pendInsight = el('div', { className: 'dz-insight' }), dayBody = el('div');
+    const dayPanel = panel('Detalhe do dia', 'Escala e relatórios recebidos', 'DIA', dayBody, 'dz-full');
+    const dayTitle = dayPanel.querySelector('.dz-ptitle');
+    root.replaceChildren(
+      el('div', { className: 'dz-top' }, el('span', { className: 'dz-dlabel', textContent: 'MÊS' }), prev, chips, next, conta, btnHoje, btnAtu, btnFull),
+      el('div', { className: 'dz-head' }, headline, src),
+      el('div', { className: 'dz-kpis n4' }, kEsc.box, kOk.box, kPen.box, kFut.box),
+      el('div', { className: 'dz-main' },
+        panel('Calendário do mês', 'Coordenador Regional e Adjunto ao Superior de Dia · pela data do serviço', 'ESCALA', el('div', {}, legenda, grid), 'dz-calp'),
+        el('div', { className: 'dz-side' },
+          panel('Relatórios pendentes', 'Serviços já realizados sem relatório', 'COBRAR', el('div', {}, pendList, pendInsight)),
+          panel('Próximos serviços', 'A partir de hoje', 'ESCALA', proxList))),
+      dayPanel);
+
+    const curto = e => { const nm = String(e.nome || e.oficial || '').replace(/^(Cel|Ten Cel|Maj|Cap|Ten|Asp Of)\s+PM\s+/i, '').trim(); const p = nm.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + (p[0] || '') + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
+    const turnoTxt = e => e.codigo === 'C1' ? 'Dia' : e.codigo === 'C2' ? 'Noite' : e.codigo;
+    const adj = e => e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '';
+    const rank = (cor, txt, num, onclick) => el('div', { className: 'dz-rank' + (onclick ? ' clic' : ''), onclick }, el('span', {}, el('i', { className: 'dz-dot', style: 'background:' + cor }), txt), el('b', { textContent: num }));
+
     function showDay(d) {
       sel = d; [...grid.querySelectorAll('.cal-cell')].forEach(c => c.classList.toggle('sel', c.dataset.d === d));
       const items = rows.filter(r => r.data === d), escDia = esc.filter(e => e.data === d);
-      const escBox = escDia.length ? el('div', { className: 'esc-box' }, el('p', { className: 'paneltitle', style: 'margin:0 0 8px', textContent: 'Escala do dia' }),
-        ...escDia.map(e => {
-          const st = e.relatorio ? ['ok', 'Relatório enviado'] : d < HOJE ? ['warn', 'Sem relatório'] : ['', d === HOJE ? 'De serviço hoje' : 'Previsto'];
-          return el('div', { className: 'esc-item' },
-            el('div', {}, el('b', { textContent: (e.codigo === 'C1' ? 'Dia · 07h às 19h' : e.codigo === 'C2' ? 'Noite · 19h às 07h' : e.codigo) + ' — ' + e.oficial }),
-              el('div', { className: 'muted', style: 'font-size:12px;margin-top:2px', textContent: [e.funcao, e.opm, 'Matrícula ' + e.matricula, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
-            el('span', { className: 'pill ' + st[0], textContent: st[1] }));
-        })) : null;
-      dayBox.replaceChildren(...(escBox ? [escBox] : []), el('h3', { textContent: br(d) + ' · ' + (items.length ? items.length + ' relatório(s)' : 'nenhum relatório') }),
-        ...(items.length ? items.map(r => el('div', { className: 'cal-item' },
-          el('div', {}, el('b', { textContent: turnoCurto(r.turno) + ' · ' + r.oficial }), el('div', { className: 'muted', style: 'font-size:12px;margin-top:3px', textContent: [r.funcao, r.unidade, 'Matrícula ' + r.matricula, r.superior ? 'Superior de Dia: ' + r.superior.trim() : '', 'Enviado em ' + hora(r.enviado_em) + (r.versao > 1 ? ' · editado (v' + r.versao + ')' : '')].filter(Boolean).join(' · ') })),
-          acts(r))) : [el('p', { className: 'muted', textContent: 'Nenhum oficial enviou relatório com esta data de serviço.' })]));
+      dayTitle.textContent = 'Detalhe do dia · ' + br(d);
+      const escRows = escDia.map(e => {
+        const st = e.relatorio ? ['ok', 'Relatório enviado'] : d < HOJE ? ['pend', 'Sem relatório'] : ['fut', d === HOJE ? 'De serviço hoje' : 'Previsto'];
+        return el('div', { className: 'dz-item' },
+          el('div', {}, el('b', { textContent: (e.codigo === 'C1' ? 'Dia · 07h às 19h' : e.codigo === 'C2' ? 'Noite · 19h às 07h' : e.codigo) + ' — ' + e.oficial }),
+            el('div', { className: 'dz-meta', textContent: [e.funcao, e.opm, 'Matrícula ' + e.matricula, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
+          el('span', { className: 'dz-st ' + st[0], textContent: st[1] }));
+      });
+      const repRows = items.map(r => el('div', { className: 'dz-item' },
+        el('div', {}, el('b', { textContent: turnoCurto(r.turno) + ' · ' + r.oficial }),
+          el('div', { className: 'dz-meta', textContent: [r.funcao, r.unidade, 'Matrícula ' + r.matricula, r.superior ? 'Superior de Dia: ' + r.superior.trim() : '', 'Enviado em ' + hora(r.enviado_em) + (r.versao > 1 ? ' · editado (v' + r.versao + ')' : '')].filter(Boolean).join(' · ') })),
+        acts(r)));
+      dayBody.replaceChildren(
+        el('div', { className: 'dz-sub', textContent: 'Escala' }), ...(escRows.length ? escRows : [el('p', { className: 'dz-vazio', textContent: 'Sem escala cadastrada para este dia.' })]),
+        el('div', { className: 'dz-sub', textContent: 'Relatórios recebidos (' + items.length + ')' }), ...(repRows.length ? repRows : [el('p', { className: 'dz-vazio', textContent: 'Nenhum relatório com esta data de serviço.' })]));
     }
+
     function render() {
-      title.textContent = MESES[mes] + ' ' + ano;
+      chips.replaceChildren(...MES3.map((m, i) => { const b = el('button', { type: 'button', className: 'dz-day' + (i === mes ? ' active' : ''), textContent: m, title: MESES[i] + ' de ' + ano }); b.onclick = () => { mes = i; sel = null; load(); }; return b; }));
+      conta.textContent = ano;
+      headline.textContent = MESES[mes] + ' de ' + ano + ' · escala e relatórios';
+      src.textContent = 'Base do sistema · atualizado às ' + new Date().toLocaleTimeString('pt-BR');
       const first = new Date(ano, mes, 1).getDay(), dias = new Date(ano, mes + 1, 0).getDate();
-      const cells = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'].map(w => el('div', { className: 'cal-wd', textContent: w }));
-      for (let i = 0; i < first; i++) cells.push(el('div'));
+      const cells = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'].map(w => el('div', { className: 'cal-wd', textContent: w }));
+      for (let i = 0; i < first; i++) cells.push(el('div', { className: 'cal-vazio' }));
       for (let d = 1; d <= dias; d++) {
         const k = iso(ano, mes, d), its = rows.filter(r => r.data === k), es = esc.filter(e => e.data === k);
         const passado = k < HOJE, falta = es.filter(e => !e.relatorio).length;
-        // vermelho: já passou e falta relatório · azul: relatórios enviados · preto: ainda não executado
-        const cor = passado ? (falta ? 'st-pend' : (es.length || its.length ? 'st-ok' : '')) : (es.length ? (falta || !es.length ? 'st-fut' : 'st-ok') : (its.length ? 'st-ok' : ''));
-        const curto = e => { const nm = String(e.nome || e.oficial || '').replace(/^(Cel|Ten Cel|Maj|Cap|Ten|Asp Of)\s+PM\s+/i, '').trim(); const p = nm.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + (p[0] || '') + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
-        const linhas = es.map(e => el('span', { className: 'cal-p' + (e.relatorio ? ' ok' : passado ? ' pend' : ''), title: e.oficial + ' · ' + e.funcao + ' · ' + (e.codigo === 'C1' ? 'Dia (07h às 19h)' : 'Noite (19h às 07h)') + (e.relatorio ? ' · relatório enviado' : passado ? ' · sem relatório' : '') },
-          el('b', { textContent: (e.relatorio ? '✓ ' : '') + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), ' ' + curto(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '')));
+        const cor = passado ? (falta ? 'st-pend' : (es.length || its.length ? 'st-ok' : '')) : (es.length ? (falta ? 'st-fut' : 'st-ok') : (its.length ? 'st-ok' : ''));
+        const linhas = es.map(e => el('span', { className: 'cal-p' + (e.relatorio ? ' ok' : ''), title: e.oficial + ' · ' + e.funcao + ' · ' + (e.codigo === 'C1' ? 'Dia (07h às 19h)' : 'Noite (19h às 07h)') + (e.relatorio ? ' · relatório enviado' : passado ? ' · sem relatório' : '') },
+          el('b', { textContent: (e.relatorio ? '✓ ' : '') + turnoTxt(e) }), ' ' + curto(e) + adj(e)));
         const extras = its.filter(r => !es.some(e => e.relatorio === r.id)).length;
         const b = el('button', { type: 'button', className: 'cal-cell ' + cor + (k === HOJE ? ' today' : ''), onclick: () => showDay(k) },
-          el('span', { className: 'cal-n', textContent: String(d) }), ...linhas,
-          extras ? el('span', { className: 'cal-x', textContent: '+' + extras + ' relatório(s) fora da escala' }) : null);
+          el('span', { className: 'cal-n', textContent: String(d) }), ...linhas, extras ? el('span', { className: 'cal-x', textContent: '+' + extras + ' fora da escala' }) : null);
         b.dataset.d = k; cells.push(b);
       }
       grid.replaceChildren(...cells);
-      const escPass = esc.filter(e => e.data < HOJE), semRel = escPass.filter(e => !e.relatorio).length;
-      resumo.textContent = (rows.length ? rows.length + ' relatório(s) em ' + MESES[mes].toLowerCase() + ' · ' + new Set(rows.map(r => r.matricula)).size + ' oficial(is).' : 'Nenhum relatório em ' + MESES[mes].toLowerCase() + '.')
-        + (esc.length ? ' Escala: ' + esc.length + ' serviço(s) no mês' + (escPass.length ? ', ' + (escPass.length - semRel) + ' de ' + escPass.length + ' já realizados com relatório' : '') + '.' : ' Sem escala cadastrada para este mês.') + ' Clique no dia para ver os detalhes.';
-      const keep = sel && sel.startsWith(ano + '-' + pad(mes + 1)) ? sel : (ano === hojeD.getFullYear() && mes === hojeD.getMonth() ? HOJE : null);
-      if (keep) showDay(keep); else dayBox.replaceChildren();
+      // indicadores
+      const pass = esc.filter(e => e.data < HOJE), pend = pass.filter(e => !e.relatorio), ok = esc.filter(e => e.relatorio), fut = esc.filter(e => e.data >= HOJE && !e.relatorio);
+      kEsc.v.textContent = esc.length; kEsc.n.textContent = esc.length ? new Set(esc.map(e => e.matricula)).size + ' oficiais escalados no mês' : 'Sem escala cadastrada para o mês';
+      kOk.v.textContent = ok.length; kOk.n.textContent = pass.length ? Math.round((pass.length - pend.length) / pass.length * 100) + '% dos serviços já realizados' : 'Nenhum serviço realizado ainda';
+      kPen.v.textContent = pend.length; kPen.n.textContent = pend.length ? 'serviços realizados sem relatório' : 'Nenhuma pendência';
+      kFut.v.textContent = fut.length; kFut.n.textContent = fut.length ? 'de hoje até o fim do mês' : 'Mês encerrado';
+      // pendências e próximos
+      pendList.replaceChildren(...(pend.length ? pend.slice().reverse().slice(0, 12).map(e => rank('#c62828', curto(e) + adj(e) + ' · ' + turnoTxt(e), br(e.data).slice(0, 5), () => showDay(e.data))) : [el('p', { className: 'dz-vazio', textContent: 'Nenhum relatório pendente no mês.' })]));
+      pendInsight.textContent = pend.length > 12 ? 'Mostrando os 12 mais recentes de ' + pend.length + ' pendentes.' : (pend.length ? 'Clique para ver o dia.' : '');
+      const prox = esc.filter(e => e.data >= HOJE).slice(0, 8);
+      proxList.replaceChildren(...(prox.length ? prox.map(e => rank(e.relatorio ? '#1e5aa8' : '#c9a55f', curto(e) + adj(e) + ' · ' + turnoTxt(e), e.data === HOJE ? 'HOJE' : br(e.data).slice(0, 5), () => showDay(e.data))) : [el('p', { className: 'dz-vazio', textContent: 'Sem serviços futuros neste mês.' })]));
+      const keep = sel && sel.startsWith(ano + '-' + pad(mes + 1)) ? sel : (ano === hojeD.getFullYear() && mes === hojeD.getMonth() ? HOJE : iso(ano, mes, 1));
+      showDay(keep);
     }
     async function load() {
-      resumo.textContent = 'Carregando…';
+      src.textContent = 'Carregando…';
       const per = { p_inicio: iso(ano, mes, 1), p_fim: iso(ano, mes, new Date(ano, mes + 1, 0).getDate()) };
-      try { [rows, esc] = await Promise.all([rpc('admin_calendario', per), rpc('admin_escala', per).catch(() => [])]); render(); } catch (e) { resumo.textContent = e.message; }
+      try { [rows, esc] = await Promise.all([rpc('admin_calendario', per), rpc('admin_escala', per).catch(() => [])]); render(); } catch (e) { src.textContent = e.message; }
     }
-    prev.onclick = () => { mes--; if (mes < 0) { mes = 11; ano--; } load(); };
-    next.onclick = () => { mes++; if (mes > 11) { mes = 0; ano++; } load(); };
-    today.onclick = () => { ano = hojeD.getFullYear(); mes = hojeD.getMonth(); sel = null; load(); };
+    prev.onclick = () => { mes--; if (mes < 0) { mes = 11; ano--; } sel = null; load(); };
+    next.onclick = () => { mes++; if (mes > 11) { mes = 0; ano++; } sel = null; load(); };
+    btnHoje.onclick = () => { ano = hojeD.getFullYear(); mes = hojeD.getMonth(); sel = null; load(); };
+    btnAtu.onclick = load;
+    btnFull.onclick = () => { if (!document.fullscreenElement) { (root.requestFullscreen ? root.requestFullscreen() : Promise.reject()).catch(() => {}); } else document.exitFullscreen && document.exitFullscreen(); };
     load();
   }
 
@@ -329,7 +370,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216j';
+    const APP_V = '20261216k';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
