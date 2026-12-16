@@ -66,7 +66,7 @@
     field('Data do serviço',(f['Data do serviço']||'').split('-').reverse().join('/'));
     ['Turno','Função','Modalidade','Unidade'].forEach(k=>field(k,f[k]));
     person('Oficial responsável',f['Posto do oficial'],f.Oficial,f['Matrícula']);
-    field('Há Superior de Dia',f['Há Superior de Dia']||(f['Função']==='Adjunto ao Superior de Dia'?'Sim':'Não'));
+    if(f['Função']!=='Operação Força Leste')field('Há Superior de Dia',f['Há Superior de Dia']||(f['Função']==='Adjunto ao Superior de Dia'?'Sim':'Não'));
     if(f['Há Superior de Dia']==='Sim'||f['Função']==='Adjunto ao Superior de Dia'){
       section('Superior de Dia e sua guarnição');
       person('Superior de Dia',f['Superior de Dia — Posto'],f['Superior de Dia — Nome'],f['Superior de Dia — Matrícula']);
@@ -79,6 +79,10 @@
     patrolMembers();
     field('Serviço assumido conforme a escala?',f['Conforme a escala']);
     if(f['Conforme a escala']==='Não')field('Ajuste da escala',f['Ajuste da escala']);
+    if(f['Função']==='Operação Força Leste'){
+      section('Produtividade');
+      (window.CPRL_PRODUTIVIDADE||[]).forEach(([k,label])=>field(label,f['Produtividade — '+k]||'0'));
+    }
     for(const title of ['Alterações administrativas','Comunicação e/ou informação','Pontos positivos','Dificuldades e sugestões']){
       section(title);
       const rows=f[title]==='Sim'?(records[title]||[]):[];

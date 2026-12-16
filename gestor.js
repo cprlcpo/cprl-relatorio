@@ -103,6 +103,9 @@
     setMetric('mTur', u ? String(turnos) : String(turnos) + (dias ? ' / ' + dias * 2 : ''), u ? 'turnos com relatório nesta unidade' : (dias ? Math.round(turnos / (dias * 2) * 100) + '% dos turnos (diurno e noturno) até hoje' : 'período ainda não iniciado'));
     setMetric('mPen', String(pend.length), pend.length ? 'relatório(s) com pendência para o próximo turno' : 'Nenhuma pendência informada', pend.length ? 'down' : 'up');
     ['Adm', 'Com', 'Pos', 'Dif'].forEach(k => setMetric('m' + k, String(sum('n_' + k.toLowerCase()))));
+    const fl = current.filter(r => r.prod);
+    document.querySelectorAll('[data-prod]').forEach(e => { const t = fl.reduce((acc, r) => acc + (Number(r.prod[e.dataset.prod]) || 0), 0); e.textContent = fl.length ? String(t) : '—'; e.classList.toggle('on', fl.length > 0); });
+    $('prodInfo').textContent = fl.length ? fl.length + ' relatório(s) da Operação Força Leste no recorte.' : 'Nenhum relatório da Operação Força Leste no recorte.';
     $('resumo').textContent = n
       ? 'No recorte selecionado foram lançados ' + n + ' relatório(s) de serviço por ' + ofs + ' oficial(is), cobrindo ' + turnos + ' turno(s). ' + (pend.length ? pend.length + ' relatório(s) trazem pendência para acompanhamento. ' : 'Não há pendências informadas. ') + 'Os registros somam ' + sum('n_adm') + ' alteração(ões) administrativa(s), ' + sum('n_com') + ' comunicação(ões), ' + sum('n_pos') + ' ponto(s) positivo(s) e ' + sum('n_dif') + ' dificuldade(s)/sugestão(ões).'
       : 'Nenhum relatório de serviço foi lançado no recorte selecionado. Ajuste a unidade, o mês ou o ano para consultar outro período.';
@@ -303,7 +306,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216c';
+    const APP_V = '20261216d';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;

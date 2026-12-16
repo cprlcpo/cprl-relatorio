@@ -10,7 +10,8 @@ function extractServiceText(text,unitNames){
  const match=(v,opts)=>{const found=opts.filter(x=>normalize(x)===normalize(v));return found.length===1?found[0]:''};
  capture('Data do serviço',['Data do serviço','Data de início do serviço'],v=>{const m=v.match(/^(\d{2})[/.](\d{2})[/.](20\d{2})$/);const value=m?`${m[3]}-${m[2]}-${m[1]}`:v;const date=new Date(value);return /^20\d{2}-\d{2}-\d{2}$/.test(value)&&!isNaN(date)&&date.toISOString().slice(0,10)===value?value:'';});
  capture('Turno',['Turno','Turno de serviço'],v=>match(v,['Diurno — 07h às 19h','Noturno — 19h às 07h'])||({diurno:'Diurno — 07h às 19h',noturno:'Noturno — 19h às 07h'})[normalize(v)]||'');
- capture('Função',['Função'],v=>match(v,['Coordenador Regional','Adjunto ao Superior de Dia']));
+ capture('Função',['Função'],v=>match(v,['Coordenador Regional','Adjunto ao Superior de Dia','Operação Força Leste']));
+ for(const [k,label] of (window.CPRL_PRODUTIVIDADE||[]))capture('Produtividade — '+k,['Produtividade — '+k,label],v=>/^\d{1,5}$/.test(v)?v:'');
  capture('Modalidade',['Modalidade','Tipo de serviço'],v=>match(v,['Ordinário','Extraordinário']));
  capture('Unidade',['Unidade','UOPM'],v=>match(v,unitNames));
  const posts=['Cel PM','Ten Cel PM','Maj PM','Cap PM','Ten PM'],grades=['Subten PM','1º Sgt PM','Cb PM','Sd PM'];
