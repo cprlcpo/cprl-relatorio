@@ -1,4 +1,4 @@
-/* CPR-L · CADE | Painel do gestor (dados reais dos relatórios de serviço).
+/* CPR-L · CPOI | Painel do gestor (dados reais dos relatórios de serviço).
    Usa a mesma sessão de login do formulário (sessionStorage 'cprl-admin-session'). */
 (function () {
   'use strict';
