@@ -136,16 +136,46 @@
     } catch (e) { $('cmp').replaceChildren(el('div', { className: 'empty', textContent: e.message })); }
   }
 
-  async function renderTV() {
-    const u = fU.value, m = fM.value ? Number(fM.value) : 0;
-    $('tvPeriodo').textContent = (u || 'TODAS AS UNIDADES') + ' · ' + (m ? MESES[m - 1].toUpperCase() + ' DE ' : 'ANO DE ') + fA.value;
-    $('tvAtual').textContent = 'ATUALIZADO ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
-    $('tvRel').textContent = current.length; $('tvOf').textContent = new Set(current.map(r => r.matricula)).size; $('tvPen').textContent = current.filter(r => r.pendencia).length;
-    try { const rows = await year(anoAtual); $('tvHoje').textContent = rows.filter(r => r.data === HOJE && unitOk(r, u)).length; } catch { $('tvHoje').textContent = '—'; }
-    $('tvUltimos').textContent = current.slice(0, 4).map(r => br(r.data) + ' ' + turnoCurto(r.turno) + ' — ' + r.oficial + ' (' + r.unidade + ')').join(' · ') || 'Nenhum relatório no recorte.';
-    $('tvPends').textContent = current.filter(r => r.pendencia).slice(0, 3).map(r => br(r.data) + ' — ' + r.pendencia).join(' · ') || 'Nenhuma pendência informada.';
+  let escMes = null, escMesKey = '';
+  async function escalaDoMes(force) {
+    const k = iso(hojeD.getFullYear(), hojeD.getMonth(), 1);
+    if (!escMes || escMesKey !== k || force) { escMesKey = k; escMes = await rpc('admin_escala', { p_inicio: k, p_fim: iso(hojeD.getFullYear(), hojeD.getMonth(), new Date(hojeD.getFullYear(), hojeD.getMonth() + 1, 0).getDate()) }).catch(() => []); }
+    return escMes;
   }
-  setInterval(() => { if ($('tv').classList.contains('active')) { delete cache[fA.value]; delete cache[anoAtual]; refresh(); } }, 5 * 60 * 1000);
+  const curtoTV = e => { const nm = String(e.oficial || '').replace(/^(Cel|Ten Cel|Maj|Cap|Ten|Asp Of)\s+PM\s+/i, '').trim(); const p = nm.split(' ').filter(w => !/^(de|da|do|das|dos|e)$/i.test(w)); return 'Cap ' + (p[0] || '') + (p.length > 1 ? ' ' + p[p.length - 1] : ''); };
+  async function renderTV(force) {
+    const u = fU.value, m = fM.value ? Number(fM.value) : 0;
+    const periodo = (m ? MESES[m - 1] + ' de ' : 'ano de ') + fA.value;
+    $('tvPeriodo').textContent = (u || 'TODAS AS UNIDADES') + ' · ' + periodo.toUpperCase();
+    $('tvAtual').textContent = 'ATUALIZADO ' + pad(new Date().getHours()) + ':' + pad(new Date().getMinutes());
+    $('tvRel').textContent = current.length; $('tvRelS').textContent = new Set(current.map(r => r.matricula)).size + ' oficial(is) · ' + periodo;
+    try { const rows = await year(anoAtual); $('tvHoje').textContent = rows.filter(r => r.data === HOJE && unitOk(r, u)).length; } catch { $('tvHoje').textContent = '—'; }
+    // escala: oficiais de serviço hoje e pendências do mês
+    const esc = await escalaDoMes(force);
+    const hoje = esc.filter(e => e.data === HOJE);
+    $('tvHojeData').textContent = new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: 'long' });
+    $('tvServico').replaceChildren(...(hoje.length ? hoje.map(e => {
+      const h = new Date().getHours(), emC1 = h >= 7 && h < 19, emC2 = h >= 19;
+      const st = e.relatorio ? ['ok', 'Relatório enviado'] : e.codigo === 'C1' ? (emC1 ? ['fut', 'Em serviço'] : h >= 19 ? ['pend', 'Aguardando relatório'] : ['fut', 'Previsto']) : (emC2 ? ['fut', 'Em serviço'] : ['fut', 'Previsto']);
+      return el('div', { className: 'tv-of' },
+        el('div', {}, el('div', {}, el('span', { className: 'q' + (e.codigo === 'C2' ? ' n' : ''), textContent: e.codigo === 'C1' ? 'DIA 07h–19h' : 'NOITE 19h–07h' }), el('span', { className: 'nm', textContent: e.oficial })),
+          el('div', { className: 'mt', textContent: [e.funcao, e.opm, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
+        el('span', { className: 'tv-st ' + st[0], textContent: st[1] }));
+    }) : [el('p', { className: 'tv-vazio', textContent: 'Sem escala cadastrada para hoje.' })]));
+    const pend = esc.filter(e => e.data < HOJE && !e.relatorio).reverse();
+    $('tvPen').textContent = pend.length; $('tvPenS').textContent = pend.length ? 'escalados sem relatório em ' + MESES[hojeD.getMonth()].toLowerCase() : 'Nenhuma pendência no mês';
+    $('tvPendList').replaceChildren(...(pend.length ? pend.slice(0, 9).map(e => el('div', { className: 'tv-pend' }, el('span', { textContent: curtoTV(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '') + ' · ' + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), el('b', { textContent: br(e.data).slice(0, 5) })))
+      .concat(pend.length > 9 ? [el('p', { className: 'tv-vazio', textContent: '+ ' + (pend.length - 9) + ' pendência(s) mais antiga(s)' })] : [])
+      : [el('p', { className: 'tv-vazio', textContent: 'Nenhum relatório pendente.' })]));
+    $('tvPendSub').textContent = 'Escala de ' + MESES[hojeD.getMonth()].toLowerCase() + ' · serviços já cumpridos';
+    // produtividade da Força Leste no recorte dos filtros
+    const fl = current.filter(r => r.prod), soma = k => fl.reduce((a, r) => a + (Number(r.prod[k]) || 0), 0);
+    const PROD = [['Intervenções (total)', 'Intervenções'], ['Notificações extraídas', 'Notificações extraídas'], ['Pessoas abordadas', 'Pessoas abordadas'], ['Equipamentos sonoros apreendidos', 'Equip. sonoros apreendidos'], ['Pessoas conduzidas à Delegacia', 'Conduzidos à Delegacia'], ['TCOs lavrados', 'TCOs lavrados'], ['Armas de fogo apreendidas', 'Armas de fogo'], ['Apreensões de droga', 'Apreensões de droga']];
+    $('tvInt').textContent = fl.length ? soma('Intervenções (total)') : '0'; $('tvIntS').textContent = fl.length + ' relatório(s) da operação · ' + periodo;
+    $('tvProdSub').textContent = fl.length ? fl.length + ' relatório(s) · ' + periodo + (u ? ' · ' + u : '') : 'Nenhum relatório da operação em ' + periodo;
+    $('tvProd').replaceChildren(...PROD.map(([k, label]) => el('div', { className: 'tv-pi' }, el('strong', { textContent: fl.length ? String(soma(k)) : '0' }), el('small', { textContent: label }))));
+  }
+  setInterval(() => { if ($('tv').classList.contains('active')) { delete cache[fA.value]; delete cache[anoAtual]; escMes = null; refresh(); } }, 5 * 60 * 1000);
 
   /* ---------- relatórios de serviço ---------- */
   async function pdf(id, btn) {
@@ -370,7 +400,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216k';
+    const APP_V = '20261216l';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
