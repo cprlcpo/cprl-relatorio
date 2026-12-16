@@ -9,7 +9,7 @@ function extractServiceText(text,unitNames){
  const capture=(field,labels,convert=x=>x)=>{const hits=tagged(labels);if(!hits.length)return;const values=hits.map(line=>({value:convert(line.slice(line.indexOf(':')+1).trim()),quote:line}));if(values.some(x=>!x.value)||new Set(values.map(x=>x.value)).size!==1){warnings.push('Confira manualmente: '+field+' (valor não reconhecido ou contraditório).');return;}candidates.push({field,...values[0]});};
  const match=(v,opts)=>{const found=opts.filter(x=>normalize(x)===normalize(v));return found.length===1?found[0]:''};
  capture('Data do serviço',['Data do serviço','Data de início do serviço'],v=>{const m=v.match(/^(\d{2})[/.](\d{2})[/.](20\d{2})$/);const value=m?`${m[3]}-${m[2]}-${m[1]}`:v;const date=new Date(value);return /^20\d{2}-\d{2}-\d{2}$/.test(value)&&!isNaN(date)&&date.toISOString().slice(0,10)===value?value:'';});
- capture('Turno',['Turno','Turno de serviço'],v=>match(v,['Diurno — 07h às 19h','Noturno — 19h às 07h'])||({diurno:'Diurno — 07h às 19h',noturno:'Noturno — 19h às 07h'})[normalize(v)]||'');
+ capture('Turno',['Turno','Turno de serviço'],v=>match(v,['Diurno — 07h às 19h','Noturno — 19h às 07h','16h às 00h','19h às 03h'])||({diurno:'Diurno — 07h às 19h',noturno:'Noturno — 19h às 07h'})[normalize(v)]||'');
  capture('Função',['Função'],v=>match(v,['Coordenador Regional','Adjunto ao Superior de Dia','Operação Força Leste']));
  for(const [k,label] of (window.CPRL_PRODUTIVIDADE||[]))capture('Produtividade — '+k,['Produtividade — '+k,label],v=>/^\d{1,5}$/.test(v)?v:'');
  capture('Modalidade',['Modalidade','Tipo de serviço'],v=>match(v,['Ordinário','Extraordinário']));

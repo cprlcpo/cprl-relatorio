@@ -94,13 +94,13 @@
     // período útil (até hoje) para contar turnos possíveis
     const ini = new Date(y, m ? m - 1 : 0, 1), fimP = m ? new Date(y, m, 0) : new Date(y, 11, 31);
     const fim = fimP > hojeD ? hojeD : fimP; const dias = fim < ini ? 0 : Math.floor((fim - ini) / 864e5) + 1;
-    const turnos = new Set(current.map(r => r.data + '|' + turnoCurto(r.turno))).size;
+    const turnos = new Set(current.filter(r => /^(Diurno|Noturno)/.test(r.turno || '')).map(r => r.data + '|' + turnoCurto(r.turno))).size;
     const ofs = new Set(current.map(r => r.matricula)).size;
     const pend = current.filter(r => r.pendencia);
     const sum = k => current.reduce((a, r) => a + (r[k] || 0), 0);
     setMetric('mRel', n ? String(n) : '0', n ? 'relatório(s) com data de serviço em ' + periodo : 'Nenhum relatório no recorte');
     setMetric('mOf', String(ofs), ofs ? 'oficial(is) diferentes' : 'Nenhum envio');
-    setMetric('mTur', u ? String(turnos) : String(turnos) + (dias ? ' / ' + dias * 2 : ''), u ? 'turnos com relatório nesta unidade' : (dias ? Math.round(turnos / (dias * 2) * 100) + '% dos turnos (diurno e noturno) até hoje' : 'período ainda não iniciado'));
+    setMetric('mTur', u ? String(turnos) : String(turnos) + (dias ? ' / ' + dias * 2 : ''), u ? 'turnos diurno/noturno com relatório nesta unidade' : (dias ? Math.round(turnos / (dias * 2) * 100) + '% dos turnos diurno e noturno até hoje' : 'período ainda não iniciado'));
     setMetric('mPen', String(pend.length), pend.length ? 'relatório(s) com pendência para o próximo turno' : 'Nenhuma pendência informada', pend.length ? 'down' : 'up');
     ['Adm', 'Com', 'Pos', 'Dif'].forEach(k => setMetric('m' + k, String(sum('n_' + k.toLowerCase()))));
     const fl = current.filter(r => r.prod);
@@ -200,9 +200,9 @@
       for (let i = 0; i < first; i++) cells.push(el('div'));
       for (let d = 1; d <= dias; d++) {
         const k = iso(ano, mes, d), its = rows.filter(r => r.data === k);
-        const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length;
+        const di = its.filter(r => /^Diurno/.test(r.turno)).length, no = its.filter(r => /^Noturno/.test(r.turno)).length, ou = its.length - di - no;
         const b = el('button', { type: 'button', className: 'cal-cell' + (its.length ? ' has' : '') + (k === HOJE ? ' today' : ''), onclick: () => showDay(k) },
-          el('span', { className: 'cal-n', textContent: String(d) }), its.length ? el('span', { className: 'cal-c', textContent: (di ? 'D ' + di : '') + (di && no ? ' · ' : '') + (no ? 'N ' + no : '') }) : null);
+          el('span', { className: 'cal-n', textContent: String(d) }), its.length ? el('span', { className: 'cal-c', textContent: [di ? 'D ' + di : '', no ? 'N ' + no : '', ou ? '+' + ou : ''].filter(Boolean).join(' · ') }) : null);
         b.dataset.d = k; cells.push(b);
       }
       grid.replaceChildren(...cells);
@@ -306,7 +306,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216d';
+    const APP_V = '20261216e';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
