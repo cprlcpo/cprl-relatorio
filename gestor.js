@@ -162,19 +162,6 @@
           el('div', { className: 'mt', textContent: [e.funcao, e.opm, e.telefone ? fmtTel(e.telefone) : ''].filter(Boolean).join(' · ') })),
         el('span', { className: 'tv-st ' + st[0], textContent: st[1] }));
     }) : [el('p', { className: 'tv-vazio', textContent: 'Sem escala cadastrada para hoje.' })]));
-    // calendário do mês no modo TV
-    { const y = hojeD.getFullYear(), mo = hojeD.getMonth(), first = new Date(y, mo, 1).getDay(), dias = new Date(y, mo + 1, 0).getDate();
-      let repMes = []; try { repMes = (await year(y)).filter(r => Number(r.data.slice(5, 7)) === mo + 1); } catch {}
-      $('tvCalTit').textContent = 'CALENDÁRIO · ' + MESES[mo].toUpperCase() + ' DE ' + y;
-      const cells = ['DOM', 'SEG', 'TER', 'QUA', 'QUI', 'SEX', 'SÁB'].map(w => el('div', { className: 'wd', textContent: w }));
-      for (let i = 0; i < first; i++) cells.push(el('div'));
-      for (let d = 1; d <= dias; d++) {
-        const k = iso(y, mo, d), es = esc.filter(e => e.data === k), its = repMes.filter(r => r.data === k), falta = es.filter(e => !e.relatorio).length;
-        const cor = k < HOJE ? (falta ? 'pend' : (es.length || its.length ? 'ok' : '')) : (es.length ? (falta ? 'fut' : 'ok') : (its.length ? 'ok' : ''));
-        cells.push(el('div', { className: 'd ' + cor + (k === HOJE ? ' hoje' : '') }, el('span', { className: 'n', textContent: String(d) }),
-          ...es.map(e => el('span', { className: 'l' }, el('b', { textContent: (e.relatorio ? '✓ ' : '') + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), ' ' + curtoTV(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '')))));
-      }
-      $('tvCal').replaceChildren(...cells); }
     const pend = esc.filter(e => e.data < HOJE && !e.relatorio).reverse();
     $('tvPen').textContent = pend.length; $('tvPenS').textContent = pend.length ? 'escalados sem relatório em ' + MESES[hojeD.getMonth()].toLowerCase() : 'Nenhuma pendência no mês';
     $('tvPendList').replaceChildren(...(pend.length ? pend.slice(0, 9).map(e => el('div', { className: 'tv-pend' }, el('span', { textContent: curtoTV(e) + (e.funcao === 'Adjunto ao Superior de Dia' ? ' (Adj)' : '') + ' · ' + (e.codigo === 'C1' ? 'Dia' : 'Noite') }), el('b', { textContent: br(e.data).slice(0, 5) })))
@@ -413,7 +400,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216m';
+    const APP_V = '20261216l';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
