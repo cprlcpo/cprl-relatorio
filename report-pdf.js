@@ -81,7 +81,8 @@
     if(f['Conforme a escala']==='Não')field('Ajuste da escala',f['Ajuste da escala']);
     if(f['Função']==='Operação Força Leste'){
       section('Produtividade');
-      (window.CPRL_PRODUTIVIDADE||[]).forEach(([k,label])=>field(label,f['Produtividade — '+k]||'0'));
+      const PROD=window.CPRL_PRODUTIVIDADE||[['Intervenções (total)','Quantidade de intervenções no total'],['Notificações extraídas','Quantidade de notificações extraídas'],['Pessoas abordadas','Quantidade de pessoas abordadas'],['Equipamentos sonoros apreendidos','Quantidade de apreensões de equipamento sonoro'],['Pessoas conduzidas à Delegacia','Quantidade de pessoas conduzidas à Delegacia'],['TCOs lavrados','Quantidade de TCOs lavrados'],['Armas de fogo apreendidas','Quantidade de apreensão de arma de fogo'],['Apreensões de droga','Quantidade de apreensão de droga']];
+      PROD.forEach(([k,label])=>field(label,f['Produtividade — '+k]||'0'));
     }
     for(const title of ['Alterações administrativas','Comunicação e/ou informação','Pontos positivos','Dificuldades e sugestões']){
       section(title);

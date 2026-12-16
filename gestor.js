@@ -168,7 +168,8 @@
     $('servTag').textContent = rows.length + ' RELATÓRIO(S)';
     $('servBody').replaceChildren(...(rows.length ? rows.map(r => el('tr', {},
       el('td', { textContent: br(r.data) }), el('td', { textContent: turnoCurto(r.turno) }),
-      el('td', {}, el('b', { textContent: r.oficial }), el('br'), el('small', { className: 'muted', textContent: 'Mat. ' + r.matricula + ' · enviado ' + hora(r.enviado_em) + (r.versao > 1 ? ' · v' + r.versao : '') })),
+      el('td', {}, el('b', { textContent: r.oficial }), el('br'), el('small', { className: 'muted', textContent: 'Mat. ' + r.matricula + ' · enviado ' + hora(r.enviado_em) + (r.versao > 1 ? ' · v' + r.versao : '') }),
+        r.prod ? el('div', { className: 'prod-mini', textContent: 'Produtividade: ' + Object.entries(r.prod).map(([k, v]) => k + ': ' + v).join(' · ') }) : null),
       el('td', { textContent: r.funcao }), el('td', { textContent: r.unidade }), el('td', { textContent: r.superior || '—' }),
       el('td', {}, el('span', { className: 'pill' + (r.pendencia ? ' warn' : ' ok'), textContent: r.pendencia ? 'Com pendência' : 'Sem pendência' })),
       el('td', {}, acts(r)))) : [el('tr', {}, el('td', { colSpan: 8, className: 'muted', textContent: 'Nenhum relatório no recorte. Ajuste os filtros no Dashboard.' }))]));
@@ -328,7 +329,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216i';
+    const APP_V = '20261216j';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
