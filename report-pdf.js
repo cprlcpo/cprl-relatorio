@@ -36,6 +36,10 @@
       }
       return lines;
     };
+    const fmtData=t=>{try{const d=new Date(t);if(isNaN(d))return '';const o={timeZone:'America/Bahia'};return d.toLocaleDateString('pt-BR',o)+' às '+d.toLocaleTimeString('pt-BR',{...o,hour:'2-digit',minute:'2-digit'});}catch(e){return '';}};
+    const env=report.envio||{};
+    const envioTxt=env.por?('Enviado por: '+env.por+(env.matricula?' · Matrícula '+env.matricula:'')+(env.em?' — em '+fmtData(env.em):'')):'';
+    const envioLinhas=envioTxt?[envioTxt].concat(env.versao>1&&env.atualizado_em?['Última atualização: '+fmtData(env.atualizado_em)+(env.editado_por?' — por '+env.editado_por:'')+' (versão '+env.versao+')']:[]):[];
     function newPage(){
       page=doc.addPage([width,height]);pages.push(page);
       page.drawRectangle({x:0,y:height-98,width,height:98,color:coffee});
@@ -44,7 +48,9 @@
       draw('CPR-L  |  Região Maria Quitéria',margin,height-69,10,regular,rgb(.88,.85,.77));
       draw('RELATÓRIO DE SERVIÇO',margin,height-124,17,bold,coffee);
       const protocol=wrap('Protocolo: '+report.id+'  |  Versão: '+report.version,8,regular);
-      y=height-142;protocol.forEach(line=>{draw(line,margin,y,8,regular,khaki);y-=11;});y-=17;
+      y=height-142;protocol.forEach(line=>{draw(line,margin,y,8,regular,khaki);y-=11;});
+      if(envioTxt){y-=3;page.drawRectangle({x:margin,y:y-6-(envioLinhas.length-1)*12,width:content,height:18+(envioLinhas.length-1)*12,color:pale});envioLinhas.forEach((line,i)=>{draw(line,margin+8,y,9,i?regular:bold,coffee);y-=12;});y-=6;}
+      y-=17;
     }
     function ensure(space){if(y-space<bottom)newPage();}
     function section(title){ensure(115);page.drawRectangle({x:margin,y:y-7,width:content,height:24,color:pale});draw(title.toUpperCase(),margin+9,y+1,10,bold,coffee);y-=32;}
@@ -94,7 +100,7 @@
     section('Pendências ao encerrar o turno');
     if(f['Há pendências']==='Sim'){field('Pendência',f['Pendência']);field('Setor ou unidade acionada',f['Setor acionado']);}else field('Situação','Sem pendências.');
     }
-    pages.forEach((p,i)=>{page=p;page.drawLine({start:{x:margin,y:42},end:{x:width-margin,y:42},thickness:.5,color:khaki});draw('CPR-L | Relatório de serviço',margin,28,8,regular,khaki);const label='Página '+(i+1)+' de '+pages.length;draw(label,width-margin-regular.widthOfTextAtSize(label,8),28,8,regular,khaki);});
+    pages.forEach((p,i)=>{page=p;page.drawLine({start:{x:margin,y:42},end:{x:width-margin,y:42},thickness:.5,color:khaki});draw('CPR-L | Relatório de serviço'+(env.por?' · Enviado por '+env.por+(env.em?' em '+fmtData(env.em):''):''),margin,28,8,regular,khaki);const label='Página '+(i+1)+' de '+pages.length;draw(label,width-margin-regular.widthOfTextAtSize(label,8),28,8,regular,khaki);});
     doc.setTitle('CPR-L | Relatório de serviço | '+f['Data do serviço']);doc.setAuthor('Comando de Policiamento da Região Leste');doc.setSubject('Relatório de serviço - protocolo '+report.id);
     return doc.save();
   }

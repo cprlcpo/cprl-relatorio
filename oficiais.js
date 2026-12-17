@@ -69,6 +69,12 @@
   const baseRestore = restore;
   restore = function (report) { unlockIdentity(); const r = baseRestore(report); if (officer && !adminEditing) lockIdentity(officer); return r; };
 
+  // PDF após o envio: guarda quem enviou e quando (vem do banco; se faltar, usa o login atual e a hora local).
+  const baseShowSuccess = showSuccess;
+  showSuccess = function (r, submitted) {
+    baseShowSuccess(r, submitted);
+    if (savedReport) savedReport.envio = (r && r.envio) || { por: officer ? officer.posto + ' ' + officer.nome : ((adminSession && adminSession.email) || ''), matricula: officer ? officer.matricula : '', em: new Date().toISOString(), versao: r && r.version };
+  };
   // Envio do relatório: sempre com o login do oficial.
   const baseCall = call;
   call = async function (action, ...args) {
@@ -266,7 +272,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261216n';
+    const APP_V = '20261217a';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
