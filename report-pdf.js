@@ -89,6 +89,8 @@
       section('Produtividade');
       const PROD=window.CPRL_PRODUTIVIDADE||[['Intervenções (total)','Quantidade de intervenções no total'],['Notificações extraídas','Quantidade de notificações extraídas'],['Pessoas abordadas','Quantidade de pessoas abordadas'],['Equipamentos sonoros apreendidos','Quantidade de apreensões de equipamento sonoro'],['Pessoas conduzidas à Delegacia','Quantidade de pessoas conduzidas à Delegacia'],['TCOs lavrados','Quantidade de TCOs lavrados'],['Armas de fogo apreendidas','Quantidade de apreensão de arma de fogo'],['Apreensões de droga','Quantidade de apreensão de droga']];
       PROD.forEach(([k,label])=>field(label,f['Produtividade — '+k]||'0'));
+      const tcos=Object.keys(f).filter(k=>/^TCO \d+ — Nº da ocorrência$/.test(k)).sort((a,b)=>parseInt(a.slice(4))-parseInt(b.slice(4))).map(k=>'TCO '+parseInt(k.slice(4))+': '+f[k]);
+      if(tcos.length)field('Números das ocorrências dos TCOs',tcos.join('\n'));
     }
     for(const title of ['Alterações administrativas','Comunicação e/ou informação','Pontos positivos','Dificuldades e sugestões']){
       section(title);
