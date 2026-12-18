@@ -93,6 +93,13 @@
     form.dispatchEvent(new Event('input', { bubbles: true }));
   }
   funcao.addEventListener('change', apply);
+  // Coordenador Regional: modalidade passa a ser Ordinário automaticamente
+  funcao.addEventListener('change', () => {
+    if (funcao.value !== 'Coordenador Regional' || modal.value === 'Ordinário') return;
+    modal.value = 'Ordinário';
+    modal.classList.remove('invalid'); const m = modal.parentElement.querySelector('.error-msg'); if (m) m.textContent = '';
+    modal.dispatchEvent(new Event('change', { bubbles: true }));
+  });
   const baseRestore = restore;
   restore = function (r) {
     const x = baseRestore(r); apply();

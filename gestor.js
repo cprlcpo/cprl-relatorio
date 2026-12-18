@@ -400,7 +400,7 @@
 
   /* ---------- aviso de versão nova (abas antigas abertas) ---------- */
   (function () {
-    const APP_V = '20261217b';
+    const APP_V = '20261218a';
     let shown = false;
     async function check() {
       if (shown || document.hidden) return;
