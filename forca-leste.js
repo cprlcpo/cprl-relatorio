@@ -93,10 +93,12 @@
     form.dispatchEvent(new Event('input', { bubbles: true }));
   }
   funcao.addEventListener('change', apply);
-  // Coordenador Regional: modalidade passa a ser Ordinário automaticamente
+  // Modalidade automática: Coordenador Regional → Ordinário; Adjunto ao Superior de Dia → Extraordinário
+  const MODAL_AUTO = { 'Coordenador Regional': 'Ordinário', 'Adjunto ao Superior de Dia': 'Extraordinário' };
   funcao.addEventListener('change', () => {
-    if (funcao.value !== 'Coordenador Regional' || modal.value === 'Ordinário') return;
-    modal.value = 'Ordinário';
+    const alvo = MODAL_AUTO[funcao.value];
+    if (!alvo || modal.value === alvo) return;
+    modal.value = alvo;
     modal.classList.remove('invalid'); const m = modal.parentElement.querySelector('.error-msg'); if (m) m.textContent = '';
     modal.dispatchEvent(new Event('change', { bubbles: true }));
   });
