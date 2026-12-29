@@ -74,10 +74,10 @@
     person('Oficial responsável',f['Posto do oficial'],f.Oficial,f['Matrícula']);
     if(f['Função']!=='Operação Força Leste')field('Há Superior de Dia',f['Há Superior de Dia']||(f['Função']==='Adjunto ao Superior de Dia'?'Sim':'Não'));
     if(f['Há Superior de Dia']==='Sim'||f['Função']==='Adjunto ao Superior de Dia'){
-      section('Superior de Dia e sua guarnição');
+      section('Superior de Dia');
       person('Superior de Dia',f['Superior de Dia — Posto'],f['Superior de Dia — Nome'],f['Superior de Dia — Matrícula']);
-      person('Motorista',f['Superior de Dia — Motorista — Graduação'],f['Superior de Dia — Motorista — Nome'],f['Superior de Dia — Motorista — Matrícula']);
-      patrolMembers('Superior de Dia — ');
+      if(f['Superior de Dia — VTR — Prefixo'])field('VTR do Superior de Dia — Prefixo',f['Superior de Dia — VTR — Prefixo']);
+      if(f['Superior de Dia — Motorista — Nome']){person('Motorista',f['Superior de Dia — Motorista — Graduação'],f['Superior de Dia — Motorista — Nome'],f['Superior de Dia — Motorista — Matrícula']);patrolMembers('Superior de Dia — ');}
     }
     section('Guarnição e assunção');
     field('VTR — Prefixo',f['VTR — Prefixo']);
